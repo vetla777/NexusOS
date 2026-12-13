@@ -1,0 +1,2676 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isAuthorizedListItem(data) {
+      return isVerified() && request.auth.uid in data.authorizedUids;
+    }
+
+    function isValidBaseScopedDoc(data, workspaceId) {
+      return isNonEmptyStr(data.id, 128) &&
+        isNonEmptyStr(data.workspaceId, 128) &&
+        data.workspaceId == workspaceId &&
+        isNonEmptyStr(data.ownerId, 128) &&
+        data.authorizedUids is list &&
+        data.authorizedUids.size() >= 1 &&
+        data.authorizedUids.size() <= 25 &&
+        data.authorizedUids[0] is string &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Master Gate Workspace Membership Helpers ---
+    function memberPath(workspaceId, uid) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId)/members/$(uid);
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isVerified() &&
+        exists(memberPath(workspaceId, request.auth.uid)) &&
+        get(memberPath(workspaceId, request.auth.uid)).data.status == 'ACTIVE';
+    }
+
+    function memberRole(workspaceId) {
+      return get(memberPath(workspaceId, request.auth.uid)).data.role;
+    }
+
+    function isWorkspaceAdminOrOwner(workspaceId) {
+      return isWorkspaceMember(workspaceId) &&
+        (memberRole(workspaceId) == 'ADMIN' || memberRole(workspaceId) == 'OWNER');
+    }
+
+    function canAnalyzeOrWriteData(workspaceId) {
+      return isWorkspaceMember(workspaceId) &&
+        memberRole(workspaceId) in ['ADMIN', 'OWNER', 'ANALYST'];
+    }
+
+    function canOperate(workspaceId) {
+      return isWorkspaceMember(workspaceId) &&
+        memberRole(workspaceId) in ['ADMIN', 'OWNER', 'OPERATIONS_MANAGER', 'ANALYST'];
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'scs570561@gmail.com';
+    }
+
+    // --- Connection Check Document ---
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // --- User Profiles (Strict PII Isolation) ---
+    function isValidUserPreferences(prefs) {
+      return prefs is map &&
+        prefs.keys().hasOnly(['defaultDatePreset', 'darkMode', 'compactDensity', 'criticalRiskAlertsOnly']) &&
+        (!('defaultDatePreset' in prefs) || prefs.defaultDatePreset in ['today', '7d', '30d', '90d', '12m', 'custom']) &&
+        (!('darkMode' in prefs) || prefs.darkMode is bool) &&
+        (!('compactDensity' in prefs) || prefs.compactDensity is bool) &&
+        (!('criticalRiskAlertsOnly' in prefs) || prefs.criticalRiskAlertsOnly is bool);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'activeWorkspaceId', 'preferences', 'createdAt', 'updatedAt']) &&
+        isNonEmptyStr(data.uid, 128) &&
+        data.uid == userId &&
+        isNonEmptyStr(data.email, 256) &&
+        isNonEmptyStr(data.displayName, 120) &&
+        (!('photoURL' in data) || isStr(data.photoURL, 512)) &&
+        (!('activeWorkspaceId' in data) || isStr(data.activeWorkspaceId, 128)) &&
+        (!('preferences' in data) || isValidUserPreferences(data.preferences)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isBootstrappedAdmin());
+      allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'activeWorkspaceId', 'preferences', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- Workspaces Root ---
+    function isValidWorkspace(data, workspaceId) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'authorizedUids', 'isDemo', 'onboardingCompleted', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'ownerId', 'authorizedUids', 'isDemo', 'onboardingCompleted', 'industry', 'currency', 'createdAt', 'updatedAt']) &&
+        isNonEmptyStr(data.id, 128) &&
+        data.id == workspaceId &&
+        isNonEmptyStr(data.name, 120) &&
+        isNonEmptyStr(data.ownerId, 128) &&
+        data.authorizedUids is list &&
+        data.authorizedUids.size() >= 1 &&
+        data.authorizedUids.size() <= 25 &&
+        data.authorizedUids[0] is string &&
+        data.isDemo is bool &&
+        data.onboardingCompleted is bool &&
+        (!('industry' in data) || isStr(data.industry, 64)) &&
+        (!('currency' in data) || isStr(data.currency, 12)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && (isWorkspaceMember(workspaceId) || (isVerified() && existing().ownerId == request.auth.uid));
+      allow list: if isAuthorizedListItem(existing());
+      allow create: if isVerified() && isValidId(workspaceId) &&
+        isValidWorkspace(incoming(), workspaceId) &&
+        incoming().ownerId == request.auth.uid &&
+        request.auth.uid in incoming().authorizedUids &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(workspaceId) &&
+        isValidWorkspace(incoming(), workspaceId) &&
+        isWorkspaceAdminOrOwner(workspaceId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'authorizedUids', 'onboardingCompleted', 'industry', 'currency', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(workspaceId) && existing().ownerId == request.auth.uid;
+
+      // --- Workspace Members (Master Gate) ---
+      function isValidMember(data, memberId) {
+        return data.keys().hasAll(['uid', 'workspaceId', 'ownerId', 'authorizedUids', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['uid', 'workspaceId', 'ownerId', 'authorizedUids', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.uid, 128) &&
+          data.uid == memberId &&
+          isNonEmptyStr(data.workspaceId, 128) &&
+          data.workspaceId == workspaceId &&
+          isNonEmptyStr(data.ownerId, 128) &&
+          data.authorizedUids is list &&
+          data.authorizedUids.size() >= 1 &&
+          data.authorizedUids.size() <= 25 &&
+          data.authorizedUids[0] is string &&
+          isNonEmptyStr(data.email, 256) &&
+          isNonEmptyStr(data.displayName, 120) &&
+          data.role in ['ADMIN', 'OWNER', 'ANALYST', 'OPERATIONS_MANAGER', 'VIEWER'] &&
+          data.status in ['ACTIVE', 'REVOKED'] &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
+      match /members/{memberId} {
+        allow get: if isValidId(workspaceId) && isValidId(memberId) && (isWorkspaceMember(workspaceId) || (isVerified() && request.auth.uid == memberId));
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(memberId) &&
+          isValidMember(incoming(), memberId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            (request.auth.uid == memberId && incoming().role == 'OWNER' &&
+              getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid) ||
+            isWorkspaceAdminOrOwner(workspaceId)
+          );
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(memberId) &&
+          isValidMember(incoming(), memberId) &&
+          isWorkspaceAdminOrOwner(workspaceId) &&
+          incoming().uid == existing().uid &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'displayName', 'authorizedUids', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(memberId) && isWorkspaceAdminOrOwner(workspaceId) && memberId != request.auth.uid;
+      }
+
+      // --- Invites ---
+      function isValidInvite(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'email', 'role', 'invitedBy', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'email', 'role', 'invitedBy', 'status', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.email, 256) &&
+          data.role in ['ADMIN', 'OWNER', 'ANALYST', 'OPERATIONS_MANAGER', 'VIEWER'] &&
+          isNonEmptyStr(data.invitedBy, 128) &&
+          data.status in ['PENDING', 'ACCEPTED', 'CANCELLED'] &&
+          data.updatedAt is timestamp;
+      }
+
+      match /invites/{inviteId} {
+        allow get: if isValidId(workspaceId) && isValidId(inviteId) && (isWorkspaceMember(workspaceId) || (isVerified() && existing().email == request.auth.token.email));
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(inviteId) &&
+          isValidInvite(incoming()) &&
+          isWorkspaceAdminOrOwner(workspaceId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(inviteId) &&
+          isValidInvite(incoming()) &&
+          isWorkspaceAdminOrOwner(workspaceId) &&
+          existing().status == 'PENDING' &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'role', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(inviteId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Business Profiles ---
+      function isValidBusinessProfile(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'businessName', 'industry', 'currency', 'reportingPeriod', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'businessName', 'industry', 'businessType', 'country', 'currency', 'timezone', 'employeeCount', 'description', 'mainProductsOrServices', 'operationalLocations', 'reportingPeriod', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.businessName, 160) &&
+          data.industry in ['Retail', 'E-commerce', 'Manufacturing', 'Healthcare', 'Logistics', 'Professional services', 'Wholesale', 'Hospitality', 'Other'] &&
+          (!('businessType' in data) || isStr(data.businessType, 80)) &&
+          (!('country' in data) || isStr(data.country, 80)) &&
+          isNonEmptyStr(data.currency, 12) &&
+          (!('timezone' in data) || isStr(data.timezone, 64)) &&
+          (!('employeeCount' in data) || data.employeeCount is number) &&
+          (!('description' in data) || isStr(data.description, 2000)) &&
+          (!('mainProductsOrServices' in data) || isStr(data.mainProductsOrServices, 1000)) &&
+          (!('operationalLocations' in data) || (data.operationalLocations is list && data.operationalLocations.size() <= 20)) &&
+          data.reportingPeriod in ['Monthly', 'Quarterly', 'Annual'] &&
+          data.updatedAt is timestamp;
+      }
+
+      match /businessProfiles/{profileId} {
+        allow get: if isValidId(workspaceId) && isValidId(profileId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(profileId) &&
+          isValidBusinessProfile(incoming()) &&
+          isWorkspaceAdminOrOwner(workspaceId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(profileId) &&
+          isValidBusinessProfile(incoming()) &&
+          isWorkspaceAdminOrOwner(workspaceId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'industry', 'businessType', 'country', 'currency', 'timezone', 'employeeCount', 'description', 'mainProductsOrServices', 'operationalLocations', 'reportingPeriod', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(profileId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Products ---
+      function isValidProduct(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'sku', 'name', 'unitPrice', 'unitCost', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'sku', 'name', 'category', 'unitPrice', 'unitCost', 'supplierId', 'importId', 'sourceSystemId', 'sourceConnectorId', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.sku, 64) &&
+          isNonEmptyStr(data.name, 200) &&
+          (!('category' in data) || isStr(data.category, 100)) &&
+          data.unitPrice is number &&
+          data.unitCost is number &&
+          (!('supplierId' in data) || isStr(data.supplierId, 128)) &&
+          (!('importId' in data) || isStr(data.importId, 128)) &&
+          (!('sourceSystemId' in data) || isStr(data.sourceSystemId, 160)) &&
+          (!('sourceConnectorId' in data) || isStr(data.sourceConnectorId, 128)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /products/{productId} {
+        allow get: if isValidId(workspaceId) && isValidId(productId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(productId) &&
+          isValidProduct(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(productId) &&
+          isValidProduct(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'unitPrice', 'unitCost', 'supplierId', 'sourceSystemId', 'sourceConnectorId', 'importId', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(productId) && canAnalyzeOrWriteData(workspaceId);
+      }
+
+      // --- Customers ---
+      function isValidCustomer(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'segment', 'region', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'email', 'segment', 'region', 'feedbackSentiment', 'feedbackNote', 'importId', 'sourceSystemId', 'sourceConnectorId', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.name, 200) &&
+          (!('email' in data) || isStr(data.email, 256)) &&
+          isNonEmptyStr(data.segment, 80) &&
+          isNonEmptyStr(data.region, 100) &&
+          (!('feedbackSentiment' in data) || isStr(data.feedbackSentiment, 32)) &&
+          (!('feedbackNote' in data) || isStr(data.feedbackNote, 1000)) &&
+          (!('importId' in data) || isStr(data.importId, 128)) &&
+          (!('sourceSystemId' in data) || isStr(data.sourceSystemId, 160)) &&
+          (!('sourceConnectorId' in data) || isStr(data.sourceConnectorId, 128)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /customers/{customerId} {
+        allow get: if isValidId(workspaceId) && isValidId(customerId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(customerId) &&
+          isValidCustomer(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(customerId) &&
+          isValidCustomer(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'segment', 'region', 'feedbackSentiment', 'feedbackNote', 'sourceSystemId', 'sourceConnectorId', 'importId', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(customerId) && canAnalyzeOrWriteData(workspaceId);
+      }
+
+      // --- Suppliers ---
+      function isValidSupplier(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'avgLeadTimeDays', 'onTimeRate', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'category', 'avgLeadTimeDays', 'onTimeRate', 'missedDeliveries', 'region', 'importId', 'sourceSystemId', 'sourceConnectorId', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.name, 200) &&
+          (!('category' in data) || isStr(data.category, 100)) &&
+          data.avgLeadTimeDays is number &&
+          data.onTimeRate is number &&
+          (!('missedDeliveries' in data) || data.missedDeliveries is number) &&
+          (!('region' in data) || isStr(data.region, 100)) &&
+          (!('importId' in data) || isStr(data.importId, 128)) &&
+          (!('sourceSystemId' in data) || isStr(data.sourceSystemId, 160)) &&
+          (!('sourceConnectorId' in data) || isStr(data.sourceConnectorId, 128)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /suppliers/{supplierId} {
+        allow get: if isValidId(workspaceId) && isValidId(supplierId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(supplierId) &&
+          isValidSupplier(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(supplierId) &&
+          isValidSupplier(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'avgLeadTimeDays', 'onTimeRate', 'missedDeliveries', 'region', 'sourceSystemId', 'sourceConnectorId', 'importId', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(supplierId) && canAnalyzeOrWriteData(workspaceId);
+      }
+
+      // --- Sales ---
+      function isValidSale(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'date', 'productName', 'quantity', 'netRevenue', 'cogs', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'date', 'productId', 'productName', 'customerId', 'customerName', 'region', 'quantity', 'grossAmount', 'discount', 'returns', 'netRevenue', 'cogs', 'paymentStatus', 'importId', 'sourceSystemId', 'sourceConnectorId', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.date, 32) &&
+          (!('productId' in data) || isStr(data.productId, 128)) &&
+          isNonEmptyStr(data.productName, 200) &&
+          (!('customerId' in data) || isStr(data.customerId, 128)) &&
+          (!('customerName' in data) || isStr(data.customerName, 200)) &&
+          (!('region' in data) || isStr(data.region, 100)) &&
+          data.quantity is number &&
+          (!('grossAmount' in data) || data.grossAmount is number) &&
+          (!('discount' in data) || data.discount is number) &&
+          (!('returns' in data) || data.returns is number) &&
+          data.netRevenue is number &&
+          data.cogs is number &&
+          (!('paymentStatus' in data) || data.paymentStatus in ['PAID', 'PENDING', 'PARTIAL']) &&
+          (!('importId' in data) || isStr(data.importId, 128)) &&
+          (!('sourceSystemId' in data) || isStr(data.sourceSystemId, 160)) &&
+          (!('sourceConnectorId' in data) || isStr(data.sourceConnectorId, 128)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /sales/{saleId} {
+        allow get: if isValidId(workspaceId) && isValidId(saleId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(saleId) &&
+          isValidSale(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(saleId) &&
+          isValidSale(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'productName', 'customerName', 'region', 'quantity', 'grossAmount', 'discount', 'returns', 'netRevenue', 'cogs', 'paymentStatus', 'sourceSystemId', 'sourceConnectorId', 'importId', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(saleId) && canAnalyzeOrWriteData(workspaceId);
+      }
+
+      // --- Expenses ---
+      function isValidExpense(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'date', 'category', 'amount', 'isCashPaid', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'date', 'category', 'vendor', 'amount', 'isCashPaid', 'location', 'notes', 'importId', 'sourceSystemId', 'sourceConnectorId', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.date, 32) &&
+          isNonEmptyStr(data.category, 100) &&
+          (!('vendor' in data) || isStr(data.vendor, 200)) &&
+          data.amount is number &&
+          data.isCashPaid is bool &&
+          (!('location' in data) || isStr(data.location, 100)) &&
+          (!('notes' in data) || isStr(data.notes, 500)) &&
+          (!('importId' in data) || isStr(data.importId, 128)) &&
+          (!('sourceSystemId' in data) || isStr(data.sourceSystemId, 160)) &&
+          (!('sourceConnectorId' in data) || isStr(data.sourceConnectorId, 128)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(workspaceId) && isValidId(expenseId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(expenseId) &&
+          isValidExpense(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(expenseId) &&
+          isValidExpense(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'category', 'vendor', 'amount', 'isCashPaid', 'location', 'notes', 'sourceSystemId', 'sourceConnectorId', 'importId', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(expenseId) && canAnalyzeOrWriteData(workspaceId);
+      }
+
+      // --- Invoices ---
+      function isValidInvoice(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'invoiceNumber', 'type', 'counterparty', 'dueDate', 'amount', 'paidAmount', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'invoiceNumber', 'type', 'counterparty', 'issueDate', 'dueDate', 'amount', 'paidAmount', 'status', 'importId', 'sourceSystemId', 'sourceConnectorId', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.invoiceNumber, 64) &&
+          data.type in ['RECEIVABLE', 'PAYABLE'] &&
+          isNonEmptyStr(data.counterparty, 200) &&
+          (!('issueDate' in data) || isStr(data.issueDate, 32)) &&
+          isNonEmptyStr(data.dueDate, 32) &&
+          data.amount is number &&
+          data.paidAmount is number &&
+          data.status in ['PAID', 'OPEN', 'OVERDUE', 'PARTIAL'] &&
+          (!('importId' in data) || isStr(data.importId, 128)) &&
+          (!('sourceSystemId' in data) || isStr(data.sourceSystemId, 160)) &&
+          (!('sourceConnectorId' in data) || isStr(data.sourceConnectorId, 128)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /invoices/{invoiceId} {
+        allow get: if isValidId(workspaceId) && isValidId(invoiceId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(invoiceId) &&
+          isValidInvoice(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(invoiceId) &&
+          isValidInvoice(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['counterparty', 'issueDate', 'dueDate', 'amount', 'paidAmount', 'status', 'sourceSystemId', 'sourceConnectorId', 'importId', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(invoiceId) && canAnalyzeOrWriteData(workspaceId);
+      }
+
+      // --- Inventory ---
+      function isValidInventoryItem(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'sku', 'productName', 'warehouse', 'quantityOnHand', 'reorderThreshold', 'unitCost', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'productId', 'sku', 'productName', 'warehouse', 'quantityOnHand', 'reorderThreshold', 'unitCost', 'daysInStock', 'importId', 'sourceSystemId', 'sourceConnectorId', 'createdAt', 'updatedAt']) &&
+          (!('productId' in data) || isStr(data.productId, 128)) &&
+          isNonEmptyStr(data.sku, 64) &&
+          isNonEmptyStr(data.productName, 200) &&
+          isNonEmptyStr(data.warehouse, 100) &&
+          data.quantityOnHand is number &&
+          data.reorderThreshold is number &&
+          data.unitCost is number &&
+          (!('daysInStock' in data) || data.daysInStock is number) &&
+          (!('importId' in data) || isStr(data.importId, 128)) &&
+          (!('sourceSystemId' in data) || isStr(data.sourceSystemId, 160)) &&
+          (!('sourceConnectorId' in data) || isStr(data.sourceConnectorId, 128)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /inventory/{inventoryId} {
+        allow get: if isValidId(workspaceId) && isValidId(inventoryId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(inventoryId) &&
+          isValidInventoryItem(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(inventoryId) &&
+          isValidInventoryItem(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'quantityOnHand', 'reorderThreshold', 'unitCost', 'daysInStock', 'warehouse', 'sourceSystemId', 'sourceConnectorId', 'importId', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(inventoryId) && canAnalyzeOrWriteData(workspaceId);
+      }
+
+      // --- Inventory Movements ---
+      function isValidMovement(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'sku', 'date', 'type', 'quantity', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'productId', 'sku', 'date', 'type', 'quantity', 'warehouse', 'reference', 'createdAt', 'updatedAt']) &&
+          (!('productId' in data) || isStr(data.productId, 128)) &&
+          isNonEmptyStr(data.sku, 64) &&
+          isNonEmptyStr(data.date, 32) &&
+          data.type in ['INBOUND', 'OUTBOUND', 'ADJUSTMENT'] &&
+          data.quantity is number &&
+          (!('warehouse' in data) || isStr(data.warehouse, 100)) &&
+          (!('reference' in data) || isStr(data.reference, 200)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /inventoryMovements/{movementId} {
+        allow get: if isValidId(workspaceId) && isValidId(movementId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(movementId) &&
+          isValidMovement(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(movementId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Purchase Orders ---
+      function isValidPO(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'poNumber', 'supplierName', 'sku', 'quantity', 'totalCost', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'poNumber', 'supplierId', 'supplierName', 'sku', 'quantity', 'totalCost', 'orderDate', 'expectedDate', 'receivedDate', 'status', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.poNumber, 64) &&
+          (!('supplierId' in data) || isStr(data.supplierId, 128)) &&
+          isNonEmptyStr(data.supplierName, 200) &&
+          isNonEmptyStr(data.sku, 64) &&
+          data.quantity is number &&
+          data.totalCost is number &&
+          (!('orderDate' in data) || isStr(data.orderDate, 32)) &&
+          (!('expectedDate' in data) || isStr(data.expectedDate, 32)) &&
+          (!('receivedDate' in data) || isStr(data.receivedDate, 32)) &&
+          data.status in ['ORDERED', 'IN_TRANSIT', 'RECEIVED', 'DELAYED'] &&
+          data.updatedAt is timestamp;
+      }
+
+      match /purchaseOrders/{poId} {
+        allow get: if isValidId(workspaceId) && isValidId(poId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(poId) &&
+          isValidPO(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(poId) &&
+          isValidPO(incoming()) && canOperate(workspaceId) &&
+          existing().status != 'RECEIVED' &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receivedDate', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(poId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Operations Tasks ---
+      function isValidOpsTask(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'processName', 'department', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'processName', 'department', 'assignee', 'dueDate', 'cycleTimeHours', 'costImpact', 'failureCount', 'isRepetitive', 'status', 'sourceSystemId', 'sourceConnectorId', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.processName, 160) &&
+          isNonEmptyStr(data.department, 80) &&
+          (!('assignee' in data) || isStr(data.assignee, 120)) &&
+          (!('dueDate' in data) || isStr(data.dueDate, 32)) &&
+          (!('cycleTimeHours' in data) || data.cycleTimeHours is number) &&
+          (!('costImpact' in data) || data.costImpact is number) &&
+          (!('failureCount' in data) || data.failureCount is number) &&
+          (!('isRepetitive' in data) || data.isRepetitive is bool) &&
+          data.status in ['ON_TRACK', 'DELAYED', 'BLOCKED', 'COMPLETED'] &&
+          (!('sourceSystemId' in data) || isStr(data.sourceSystemId, 160)) &&
+          (!('sourceConnectorId' in data) || isStr(data.sourceConnectorId, 128)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /operationsTasks/{taskId} {
+        allow get: if isValidId(workspaceId) && isValidId(taskId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(taskId) &&
+          isValidOpsTask(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(taskId) &&
+          isValidOpsTask(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['department', 'assignee', 'dueDate', 'status', 'cycleTimeHours', 'costImpact', 'failureCount', 'isRepetitive', 'sourceSystemId', 'sourceConnectorId', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(taskId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Imports ---
+      function isValidImport(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'fileName', 'targetDataset', 'totalRows', 'importedRows', 'status', 'importedBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'fileName', 'fileType', 'targetDataset', 'totalRows', 'importedRows', 'duplicateRows', 'failedRows', 'validationSummary', 'status', 'importedBy', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.fileName, 260) &&
+          (!('fileType' in data) || isStr(data.fileType, 32)) &&
+          isNonEmptyStr(data.targetDataset, 64) &&
+          data.totalRows is number &&
+          data.importedRows is number &&
+          (!('duplicateRows' in data) || data.duplicateRows is number) &&
+          (!('failedRows' in data) || data.failedRows is number) &&
+          (!('validationSummary' in data) || isStr(data.validationSummary, 2000)) &&
+          data.status in ['COMPLETED', 'ROLLED_BACK', 'FAILED'] &&
+          isNonEmptyStr(data.importedBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /imports/{importId} {
+        allow get: if isValidId(workspaceId) && isValidId(importId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(importId) &&
+          isValidImport(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().importedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(importId) &&
+          isValidImport(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          existing().status != 'ROLLED_BACK' &&
+          incoming().status == 'ROLLED_BACK' &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(importId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Scenarios ---
+      function isValidScenario(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'parameters', 'baseline', 'projected', 'createdBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'parameters', 'baseline', 'projected', 'assumptions', 'limitations', 'aiExplanation', 'createdBy', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.name, 160) &&
+          data.parameters is map &&
+          data.baseline is map &&
+          data.projected is map &&
+          (!('assumptions' in data) || (data.assumptions is list && data.assumptions.size() <= 20)) &&
+          (!('limitations' in data) || (data.limitations is list && data.limitations.size() <= 20)) &&
+          (!('aiExplanation' in data) || isStr(data.aiExplanation, 4000)) &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /scenarios/{scenarioId} {
+        allow get: if isValidId(workspaceId) && isValidId(scenarioId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(scenarioId) &&
+          isValidScenario(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(scenarioId) &&
+          isValidScenario(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'aiExplanation', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(scenarioId) && canAnalyzeOrWriteData(workspaceId);
+      }
+
+      // --- Forecasts ---
+      function isValidForecast(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'metric', 'method', 'horizonMonths', 'dataPointsCount', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'metric', 'method', 'horizonMonths', 'dataPointsCount', 'series', 'limitations', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.metric, 64) &&
+          isNonEmptyStr(data.method, 120) &&
+          data.horizonMonths is number &&
+          data.dataPointsCount is number &&
+          (!('series' in data) || (data.series is list && data.series.size() <= 60)) &&
+          (!('limitations' in data) || isStr(data.limitations, 1000)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /forecasts/{forecastId} {
+        allow get: if isValidId(workspaceId) && isValidId(forecastId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(forecastId) &&
+          isValidForecast(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(forecastId) && canAnalyzeOrWriteData(workspaceId);
+      }
+
+      // --- Insights ---
+      function isValidInsight(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'title', 'description', 'evidence', 'severity', 'reviewed', 'resolved', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'title', 'description', 'evidence', 'sourcePeriod', 'affectedMetric', 'severity', 'suggestedAction', 'reviewed', 'resolved', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.title, 200) &&
+          isNonEmptyStr(data.description, 2000) &&
+          isNonEmptyStr(data.evidence, 2000) &&
+          (!('sourcePeriod' in data) || isStr(data.sourcePeriod, 64)) &&
+          (!('affectedMetric' in data) || isStr(data.affectedMetric, 80)) &&
+          data.severity in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
+          (!('suggestedAction' in data) || isStr(data.suggestedAction, 1000)) &&
+          data.reviewed is bool &&
+          data.resolved is bool &&
+          data.updatedAt is timestamp;
+      }
+
+      match /insights/{insightId} {
+        allow get: if isValidId(workspaceId) && isValidId(insightId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(insightId) &&
+          isValidInsight(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(insightId) &&
+          isValidInsight(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['reviewed', 'resolved', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(insightId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Agent Runs ---
+      function isValidAgentRun(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'agentType', 'task', 'status', 'summary', 'triggeredBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'agentType', 'modelUsed', 'task', 'status', 'durationMs', 'invokedTools', 'toolCallTrace', 'delegatedSubRuns', 'summary', 'observedFacts', 'correlations', 'hypotheses', 'confirmedCauses', 'findings', 'confidenceNote', 'errorMessage', 'triggeredBy', 'createdAt', 'updatedAt']) &&
+          data.agentType in ['FINANCE', 'INVENTORY', 'CUSTOMER', 'OPERATIONS', 'EXECUTIVE'] &&
+          (!('modelUsed' in data) || isStr(data.modelUsed, 80)) &&
+          isNonEmptyStr(data.task, 1000) &&
+          data.status in ['COMPLETED', 'FAILED'] &&
+          (!('durationMs' in data) || data.durationMs is number) &&
+          (!('invokedTools' in data) || (data.invokedTools is list && data.invokedTools.size() <= 30)) &&
+          (!('toolCallTrace' in data) || (data.toolCallTrace is list && data.toolCallTrace.size() <= 30)) &&
+          (!('delegatedSubRuns' in data) || (data.delegatedSubRuns is list && data.delegatedSubRuns.size() <= 10)) &&
+          isNonEmptyStr(data.summary, 5000) &&
+          (!('observedFacts' in data) || (data.observedFacts is list && data.observedFacts.size() <= 30)) &&
+          (!('correlations' in data) || (data.correlations is list && data.correlations.size() <= 30)) &&
+          (!('hypotheses' in data) || (data.hypotheses is list && data.hypotheses.size() <= 30)) &&
+          (!('confirmedCauses' in data) || (data.confirmedCauses is list && data.confirmedCauses.size() <= 30)) &&
+          (!('findings' in data) || (data.findings is list && data.findings.size() <= 30)) &&
+          (!('confidenceNote' in data) || isStr(data.confidenceNote, 1000)) &&
+          (!('errorMessage' in data) || isStr(data.errorMessage, 1500)) &&
+          isNonEmptyStr(data.triggeredBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /agentRuns/{runId} {
+        allow get: if isValidId(workspaceId) && isValidId(runId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(runId) &&
+          isValidAgentRun(incoming()) && canOperate(workspaceId) &&
+          incoming().triggeredBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(runId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Recommendations (Human-in-the-loop approval) ---
+      function isValidRecommendation(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'agentType', 'title', 'rationale', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'agentType', 'title', 'rationale', 'evidence', 'proposedAction', 'actionDomain', 'executionNote', 'status', 'decidedBy', 'createdAt', 'updatedAt']) &&
+          data.agentType in ['FINANCE', 'INVENTORY', 'CUSTOMER', 'OPERATIONS', 'EXECUTIVE'] &&
+          isNonEmptyStr(data.title, 200) &&
+          isNonEmptyStr(data.rationale, 2000) &&
+          (!('evidence' in data) || isStr(data.evidence, 1000)) &&
+          (!('proposedAction' in data) || isStr(data.proposedAction, 1000)) &&
+          (!('actionDomain' in data) || isStr(data.actionDomain, 64)) &&
+          (!('executionNote' in data) || isStr(data.executionNote, 500)) &&
+          data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+          (!('decidedBy' in data) || isStr(data.decidedBy, 128)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /recommendations/{recId} {
+        allow get: if isValidId(workspaceId) && isValidId(recId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(recId) &&
+          isValidRecommendation(incoming()) && canOperate(workspaceId) &&
+          incoming().status == 'PENDING' &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(recId) &&
+          isValidRecommendation(incoming()) && canOperate(workspaceId) &&
+          existing().status == 'PENDING' &&
+          incoming().status in ['APPROVED', 'REJECTED'] &&
+          incoming().decidedBy == request.auth.uid &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decidedBy', 'executionNote', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(recId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Audit Logs (Strictly Immutable Append-Only) ---
+      function isValidAuditLog(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'actorUid', 'actionType', 'summary', 'createdAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'actorUid', 'actorEmail', 'actionType', 'targetEntity', 'summary', 'metadata', 'createdAt']) &&
+          isNonEmptyStr(data.actorUid, 128) &&
+          data.actorUid == request.auth.uid &&
+          (!('actorEmail' in data) || isStr(data.actorEmail, 256)) &&
+          isNonEmptyStr(data.actionType, 80) &&
+          (!('targetEntity' in data) || isStr(data.targetEntity, 120)) &&
+          isNonEmptyStr(data.summary, 2000) &&
+          (!('metadata' in data) || data.metadata is map);
+      }
+
+      match /auditLogs/{logId} {
+        allow get: if isValidId(workspaceId) && isValidId(logId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(logId) &&
+          isValidAuditLog(incoming()) && isWorkspaceMember(workspaceId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // --- Business Relationships (Digital Twin Graph) ---
+      function isValidRelationship(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'sourceType', 'sourceLabel', 'targetType', 'targetLabel', 'relationshipType', 'evidence', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'sourceType', 'sourceId', 'sourceLabel', 'targetType', 'targetId', 'targetLabel', 'relationshipType', 'evidence', 'strength', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.sourceType, 64) &&
+          (!('sourceId' in data) || isStr(data.sourceId, 128)) &&
+          isNonEmptyStr(data.sourceLabel, 160) &&
+          isNonEmptyStr(data.targetType, 64) &&
+          (!('targetId' in data) || isStr(data.targetId, 128)) &&
+          isNonEmptyStr(data.targetLabel, 160) &&
+          isNonEmptyStr(data.relationshipType, 80) &&
+          isNonEmptyStr(data.evidence, 1000) &&
+          (!('strength' in data) || data.strength is number) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /businessRelationships/{relId} {
+        allow get: if isValidId(workspaceId) && isValidId(relId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(relId) &&
+          isValidRelationship(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(relId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 06: Workflow Definitions ---
+      function isValidWorkflowDefinition(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'description', 'status', 'version', 'killSwitchActive', 'triggerType', 'nodes', 'edges', 'createdBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'description', 'status', 'version', 'killSwitchActive', 'triggerType', 'nodes', 'edges', 'aiExplanation', 'createdBy', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.name, 160) &&
+          isStr(data.description, 2000) &&
+          data.status in ['DRAFT', 'PUBLISHED', 'PAUSED', 'DISABLED'] &&
+          data.version is number &&
+          data.killSwitchActive is bool &&
+          isNonEmptyStr(data.triggerType, 64) &&
+          data.nodes is list &&
+          data.nodes.size() <= 50 &&
+          data.edges is list &&
+          data.edges.size() <= 100 &&
+          (!('aiExplanation' in data) || isStr(data.aiExplanation, 4000)) &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /workflowDefinitions/{workflowId} {
+        allow get: if isValidId(workspaceId) && isValidId(workflowId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(workflowId) &&
+          isValidWorkflowDefinition(incoming()) && canOperate(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(workflowId) &&
+          isValidWorkflowDefinition(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'status', 'version', 'killSwitchActive', 'triggerType', 'nodes', 'edges', 'aiExplanation', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(workflowId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 06: Workflow Versions (Immutable Snapshots) ---
+      function isValidWorkflowVersion(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'workflowId', 'version', 'name', 'nodes', 'edges', 'createdBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'workflowId', 'version', 'name', 'nodes', 'edges', 'changeNote', 'createdBy', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.workflowId, 128) &&
+          data.version is number &&
+          isNonEmptyStr(data.name, 160) &&
+          data.nodes is list &&
+          data.nodes.size() <= 50 &&
+          data.edges is list &&
+          data.edges.size() <= 100 &&
+          (!('changeNote' in data) || isStr(data.changeNote, 1000)) &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /workflowVersions/{versionId} {
+        allow get: if isValidId(workspaceId) && isValidId(versionId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(versionId) &&
+          isValidWorkflowVersion(incoming()) && canOperate(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(versionId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 06: Workflow Triggers ---
+      function isValidWorkflowTrigger(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'workflowId', 'workflowName', 'triggerType', 'eventPattern', 'enabled', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'workflowId', 'workflowName', 'triggerType', 'eventPattern', 'thresholdValue', 'enabled', 'lastTriggeredAt', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.workflowId, 128) &&
+          isNonEmptyStr(data.workflowName, 160) &&
+          isNonEmptyStr(data.triggerType, 64) &&
+          isNonEmptyStr(data.eventPattern, 200) &&
+          (!('thresholdValue' in data) || data.thresholdValue is number) &&
+          data.enabled is bool &&
+          (!('lastTriggeredAt' in data) || isStr(data.lastTriggeredAt, 64)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /workflowTriggers/{triggerId} {
+        allow get: if isValidId(workspaceId) && isValidId(triggerId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(triggerId) &&
+          isValidWorkflowTrigger(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(triggerId) &&
+          isValidWorkflowTrigger(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['workflowName', 'triggerType', 'eventPattern', 'thresholdValue', 'enabled', 'lastTriggeredAt', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(triggerId) && canOperate(workspaceId);
+      }
+
+      // --- Module 06: Workflow Executions ---
+      function isValidWorkflowExecution(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'workflowId', 'workflowName', 'workflowVersion', 'mode', 'status', 'idempotencyKey', 'triggerPayload', 'currentNodeIds', 'completedNodeIds', 'skippedNodeIds', 'contextData', 'totalDurationMs', 'startedBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'workflowId', 'workflowName', 'workflowVersion', 'mode', 'status', 'idempotencyKey', 'triggerPayload', 'currentNodeIds', 'completedNodeIds', 'skippedNodeIds', 'contextData', 'pendingApprovalId', 'errorMessage', 'totalDurationMs', 'startedBy', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.workflowId, 128) &&
+          isNonEmptyStr(data.workflowName, 160) &&
+          data.workflowVersion is number &&
+          data.mode in ['LIVE', 'DRY_RUN'] &&
+          data.status in ['RUNNING', 'PAUSED', 'WAITING_APPROVAL', 'COMPLETED', 'FAILED', 'CANCELLED', 'SIMULATED'] &&
+          isNonEmptyStr(data.idempotencyKey, 160) &&
+          data.triggerPayload is map &&
+          data.currentNodeIds is list && data.currentNodeIds.size() <= 50 &&
+          data.completedNodeIds is list && data.completedNodeIds.size() <= 50 &&
+          data.skippedNodeIds is list && data.skippedNodeIds.size() <= 50 &&
+          data.contextData is map &&
+          (!('pendingApprovalId' in data) || isStr(data.pendingApprovalId, 128)) &&
+          (!('errorMessage' in data) || isStr(data.errorMessage, 1500)) &&
+          data.totalDurationMs is number &&
+          isNonEmptyStr(data.startedBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /workflowExecutions/{executionId} {
+        allow get: if isValidId(workspaceId) && isValidId(executionId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(executionId) &&
+          isValidWorkflowExecution(incoming()) && canOperate(workspaceId) &&
+          incoming().startedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(executionId) &&
+          isValidWorkflowExecution(incoming()) && canOperate(workspaceId) &&
+          !(existing().status in ['COMPLETED', 'FAILED', 'CANCELLED', 'SIMULATED']) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentNodeIds', 'completedNodeIds', 'skippedNodeIds', 'contextData', 'pendingApprovalId', 'errorMessage', 'totalDurationMs', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(executionId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 06: Workflow Execution Steps (Immutable Trace) ---
+      function isValidWorkflowExecutionStep(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'executionId', 'workflowId', 'nodeId', 'nodeLabel', 'nodeType', 'status', 'attemptCount', 'durationMs', 'inputSummary', 'outputSummary', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'executionId', 'workflowId', 'nodeId', 'nodeLabel', 'nodeType', 'status', 'attemptCount', 'durationMs', 'inputSummary', 'outputSummary', 'conditionResult', 'errorMessage', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.executionId, 128) &&
+          isNonEmptyStr(data.workflowId, 128) &&
+          isNonEmptyStr(data.nodeId, 128) &&
+          isNonEmptyStr(data.nodeLabel, 160) &&
+          data.nodeType in ['TRIGGER', 'ACTION', 'CONDITION', 'APPROVAL', 'DELAY', 'VALIDATION', 'NOTIFICATION', 'ERROR_HANDLER'] &&
+          data.status in ['COMPLETED', 'FAILED', 'SKIPPED', 'WAITING_APPROVAL', 'RETRIED'] &&
+          data.attemptCount is number &&
+          data.durationMs is number &&
+          isStr(data.inputSummary, 2000) &&
+          isStr(data.outputSummary, 2000) &&
+          (!('conditionResult' in data) || data.conditionResult is bool) &&
+          (!('errorMessage' in data) || isStr(data.errorMessage, 1000)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /workflowExecutionSteps/{stepId} {
+        allow get: if isValidId(workspaceId) && isValidId(stepId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(stepId) &&
+          isValidWorkflowExecutionStep(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(stepId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 06: Workflow Approvals (Human-in-the-Loop Gate) ---
+      function isValidWorkflowApproval(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'workflowId', 'workflowName', 'executionId', 'stepNodeId', 'actionTitle', 'actionType', 'actionDomain', 'supportingData', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'workflowId', 'workflowName', 'executionId', 'stepNodeId', 'actionTitle', 'actionType', 'actionDomain', 'supportingData', 'reason', 'status', 'decisionNote', 'decidedBy', 'decidedAt', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.workflowId, 128) &&
+          isNonEmptyStr(data.workflowName, 160) &&
+          isNonEmptyStr(data.executionId, 128) &&
+          isNonEmptyStr(data.stepNodeId, 128) &&
+          isNonEmptyStr(data.actionTitle, 200) &&
+          isNonEmptyStr(data.actionType, 80) &&
+          data.actionDomain in ['PURCHASE_ORDER', 'PAYMENT', 'EXTERNAL_COMM', 'SENSITIVE_RECORD', 'IRREVERSIBLE_ACTION', 'OPERATIONS_TASK', 'READ_ONLY_CHECK'] &&
+          data.supportingData is map &&
+          isStr(data.reason, 1000) &&
+          data.status in ['PENDING', 'APPROVED', 'REJECTED', 'CHANGES_REQUESTED'] &&
+          (!('decisionNote' in data) || isStr(data.decisionNote, 1000)) &&
+          (!('decidedBy' in data) || isStr(data.decidedBy, 128)) &&
+          (!('decidedAt' in data) || isStr(data.decidedAt, 64)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /workflowApprovals/{approvalId} {
+        allow get: if isValidId(workspaceId) && isValidId(approvalId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(approvalId) &&
+          isValidWorkflowApproval(incoming()) && canOperate(workspaceId) &&
+          incoming().status == 'PENDING' &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(approvalId) &&
+          isValidWorkflowApproval(incoming()) && canOperate(workspaceId) &&
+          existing().status in ['PENDING', 'CHANGES_REQUESTED'] &&
+          incoming().status in ['APPROVED', 'REJECTED', 'CHANGES_REQUESTED'] &&
+          incoming().decidedBy == request.auth.uid &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decisionNote', 'decidedBy', 'decidedAt', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(approvalId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 06: Workflow Suggestions (Process Discovery) ---
+      function isValidWorkflowSuggestion(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'title', 'processDescription', 'observedFrequency', 'sourceEvidence', 'aiAssumptions', 'automationOpportunity', 'expectedBenefit', 'requiredIntegrations', 'risksAndLimitations', 'status', 'suggestedNodes', 'suggestedEdges', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'title', 'processDescription', 'observedFrequency', 'typicalExecutionHours', 'sourceEvidence', 'aiAssumptions', 'automationOpportunity', 'expectedBenefit', 'requiredIntegrations', 'risksAndLimitations', 'status', 'suggestedNodes', 'suggestedEdges', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.title, 200) &&
+          isNonEmptyStr(data.processDescription, 2000) &&
+          isNonEmptyStr(data.observedFrequency, 200) &&
+          (!('typicalExecutionHours' in data) || data.typicalExecutionHours is number) &&
+          isNonEmptyStr(data.sourceEvidence, 2000) &&
+          isStr(data.aiAssumptions, 2000) &&
+          isNonEmptyStr(data.automationOpportunity, 1500) &&
+          isNonEmptyStr(data.expectedBenefit, 1000) &&
+          data.requiredIntegrations is list && data.requiredIntegrations.size() <= 20 &&
+          isNonEmptyStr(data.risksAndLimitations, 1500) &&
+          data.status in ['NEW', 'ACCEPTED', 'DISMISSED'] &&
+          data.suggestedNodes is list && data.suggestedNodes.size() <= 50 &&
+          data.suggestedEdges is list && data.suggestedEdges.size() <= 100 &&
+          data.updatedAt is timestamp;
+      }
+
+      match /workflowSuggestions/{suggestionId} {
+        allow get: if isValidId(workspaceId) && isValidId(suggestionId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(suggestionId) &&
+          isValidWorkflowSuggestion(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(suggestionId) &&
+          isValidWorkflowSuggestion(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(suggestionId) && canOperate(workspaceId);
+      }
+
+      // --- Module 06: Workflow Templates ---
+      function isValidWorkflowTemplate(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'category', 'description', 'requiresApproval', 'nodes', 'edges', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'category', 'description', 'requiresApproval', 'nodes', 'edges', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.name, 160) &&
+          isNonEmptyStr(data.category, 80) &&
+          isStr(data.description, 2000) &&
+          data.requiresApproval is bool &&
+          data.nodes is list && data.nodes.size() <= 50 &&
+          data.edges is list && data.edges.size() <= 100 &&
+          data.updatedAt is timestamp;
+      }
+
+      match /workflowTemplates/{templateId} {
+        allow get: if isValidId(workspaceId) && isValidId(templateId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(templateId) &&
+          isValidWorkflowTemplate(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(templateId) &&
+          isValidWorkflowTemplate(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'description', 'requiresApproval', 'nodes', 'edges', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(templateId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 07: Risk Assessments (Immutable Snapshots) ---
+      function isValidRiskAssessment(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'modelVersion', 'overallScore', 'financialScore', 'inventoryScore', 'customerScore', 'operationalScore', 'dataQualityScore', 'evaluatedRecordsCount', 'alertCount', 'criticalCount', 'highCount', 'mediumCount', 'lowCount', 'missingDomains', 'summary', 'isSyntheticDemo', 'triggeredBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'modelVersion', 'overallScore', 'financialScore', 'inventoryScore', 'customerScore', 'operationalScore', 'dataQualityScore', 'evaluatedRecordsCount', 'alertCount', 'criticalCount', 'highCount', 'mediumCount', 'lowCount', 'missingDomains', 'summary', 'isSyntheticDemo', 'triggeredBy', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.modelVersion, 64) &&
+          data.overallScore is number && data.overallScore >= 0 && data.overallScore <= 100 &&
+          data.financialScore is number && data.financialScore >= 0 && data.financialScore <= 100 &&
+          data.inventoryScore is number && data.inventoryScore >= 0 && data.inventoryScore <= 100 &&
+          data.customerScore is number && data.customerScore >= 0 && data.customerScore <= 100 &&
+          data.operationalScore is number && data.operationalScore >= 0 && data.operationalScore <= 100 &&
+          data.dataQualityScore is number && data.dataQualityScore >= 0 && data.dataQualityScore <= 100 &&
+          data.evaluatedRecordsCount is number && data.evaluatedRecordsCount >= 0 &&
+          data.alertCount is number && data.alertCount >= 0 &&
+          data.criticalCount is number && data.criticalCount >= 0 &&
+          data.highCount is number && data.highCount >= 0 &&
+          data.mediumCount is number && data.mediumCount >= 0 &&
+          data.lowCount is number && data.lowCount >= 0 &&
+          data.missingDomains is list && data.missingDomains.size() <= 20 &&
+          isStr(data.summary, 2000) &&
+          data.isSyntheticDemo is bool &&
+          isNonEmptyStr(data.triggeredBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /riskAssessments/{assessmentId} {
+        allow get: if isValidId(workspaceId) && isValidId(assessmentId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(assessmentId) &&
+          isValidRiskAssessment(incoming()) && canOperate(workspaceId) &&
+          incoming().triggeredBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(assessmentId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 07: Risk Events (Immutable Signal Log) ---
+      function isValidRiskEvent(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'assessmentId', 'dedupKey', 'category', 'riskType', 'title', 'severity', 'detectionMethod', 'riskScore', 'timePeriod', 'metricObserved', 'supportingRecords', 'isSyntheticDemo', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'assessmentId', 'dedupKey', 'category', 'riskType', 'title', 'severity', 'detectionMethod', 'riskScore', 'timePeriod', 'metricObserved', 'supportingRecords', 'isSyntheticDemo', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.assessmentId, 128) &&
+          isNonEmptyStr(data.dedupKey, 160) &&
+          data.category in ['FINANCIAL', 'INVENTORY', 'CUSTOMER', 'OPERATIONAL'] &&
+          isNonEmptyStr(data.riskType, 80) &&
+          isNonEmptyStr(data.title, 200) &&
+          data.severity in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] &&
+          isNonEmptyStr(data.detectionMethod, 120) &&
+          data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100 &&
+          isNonEmptyStr(data.timePeriod, 64) &&
+          isNonEmptyStr(data.metricObserved, 200) &&
+          data.supportingRecords is list && data.supportingRecords.size() <= 30 &&
+          data.isSyntheticDemo is bool &&
+          data.updatedAt is timestamp;
+      }
+
+      match /riskEvents/{eventId} {
+        allow get: if isValidId(workspaceId) && isValidId(eventId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(eventId) &&
+          isValidRiskEvent(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(eventId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 07: Risk Models ---
+      function isValidRiskModel(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'modelVersion', 'name', 'description', 'methods', 'weights', 'calibrationNote', 'isActive', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'modelVersion', 'name', 'description', 'methods', 'weights', 'calibrationNote', 'isActive', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.modelVersion, 64) &&
+          isNonEmptyStr(data.name, 160) &&
+          isStr(data.description, 2000) &&
+          data.methods is list && data.methods.size() <= 20 &&
+          data.weights is map &&
+          isStr(data.calibrationNote, 1000) &&
+          data.isActive is bool &&
+          data.updatedAt is timestamp;
+      }
+
+      match /riskModels/{modelId} {
+        allow get: if isValidId(workspaceId) && isValidId(modelId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(modelId) &&
+          isValidRiskModel(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(modelId) &&
+          isValidRiskModel(incoming()) && isWorkspaceAdminOrOwner(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'calibrationNote', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(modelId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 07: Risk Rules ---
+      function isValidRiskRule(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'category', 'metricKey', 'operator', 'thresholdValue', 'severity', 'enabled', 'description', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'category', 'metricKey', 'operator', 'thresholdValue', 'severity', 'enabled', 'description', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.name, 160) &&
+          data.category in ['FINANCIAL', 'INVENTORY', 'CUSTOMER', 'OPERATIONAL'] &&
+          isNonEmptyStr(data.metricKey, 80) &&
+          data.operator in ['gt', 'gte', 'lt', 'lte'] &&
+          data.thresholdValue is number &&
+          data.severity in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] &&
+          data.enabled is bool &&
+          isStr(data.description, 1000) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /riskRules/{ruleId} {
+        allow get: if isValidId(workspaceId) && isValidId(ruleId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(ruleId) &&
+          isValidRiskRule(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(ruleId) &&
+          isValidRiskRule(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'thresholdValue', 'severity', 'enabled', 'description', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(ruleId) && canOperate(workspaceId);
+      }
+
+      // --- Module 07: Risk Alerts (Deduplicated & Lifecycle Managed) ---
+      function isValidRiskAlert(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'dedupKey', 'modelVersion', 'category', 'riskType', 'title', 'description', 'severity', 'status', 'riskScore', 'likelihoodAssessment', 'likelihoodNote', 'businessImpact', 'evidenceStrength', 'dataQualityScore', 'timePeriod', 'occurrenceCount', 'supportingRecords', 'recommendedAction', 'scoreBreakdown', 'isSyntheticDemo', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'dedupKey', 'modelVersion', 'category', 'riskType', 'title', 'description', 'severity', 'status', 'riskScore', 'likelihoodAssessment', 'likelihoodNote', 'businessImpact', 'estimatedExposureAmount', 'evidenceStrength', 'dataQualityScore', 'timePeriod', 'occurrenceCount', 'affectedEntityType', 'affectedEntityId', 'affectedEntityLabel', 'supportingRecords', 'recommendedAction', 'scoreBreakdown', 'assignedTo', 'resolutionNote', 'isSyntheticDemo', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.dedupKey, 160) &&
+          isNonEmptyStr(data.modelVersion, 64) &&
+          data.category in ['FINANCIAL', 'INVENTORY', 'CUSTOMER', 'OPERATIONAL'] &&
+          isNonEmptyStr(data.riskType, 80) &&
+          isNonEmptyStr(data.title, 200) &&
+          isNonEmptyStr(data.description, 3000) &&
+          data.severity in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] &&
+          data.status in ['OPEN', 'EMERGING', 'UNDER_INVESTIGATION', 'MITIGATING', 'RESOLVED'] &&
+          data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100 &&
+          data.likelihoodAssessment in ['HIGH', 'MODERATE', 'LOW', 'INSUFFICIENT_DATA'] &&
+          isStr(data.likelihoodNote, 600) &&
+          isStr(data.businessImpact, 600) &&
+          (!('estimatedExposureAmount' in data) || data.estimatedExposureAmount is number) &&
+          data.evidenceStrength in ['STRONG', 'MODERATE', 'WEAK'] &&
+          data.dataQualityScore is number && data.dataQualityScore >= 0 && data.dataQualityScore <= 100 &&
+          isNonEmptyStr(data.timePeriod, 64) &&
+          data.occurrenceCount is number && data.occurrenceCount >= 1 &&
+          (!('affectedEntityType' in data) || isStr(data.affectedEntityType, 64)) &&
+          (!('affectedEntityId' in data) || isStr(data.affectedEntityId, 128)) &&
+          (!('affectedEntityLabel' in data) || isStr(data.affectedEntityLabel, 160)) &&
+          data.supportingRecords is list && data.supportingRecords.size() <= 30 &&
+          isStr(data.recommendedAction, 1000) &&
+          data.scoreBreakdown is map &&
+          (!('assignedTo' in data) || isStr(data.assignedTo, 160)) &&
+          (!('resolutionNote' in data) || isStr(data.resolutionNote, 1000)) &&
+          data.isSyntheticDemo is bool &&
+          data.updatedAt is timestamp;
+      }
+
+      match /riskAlerts/{alertId} {
+        allow get: if isValidId(workspaceId) && isValidId(alertId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(alertId) &&
+          isValidRiskAlert(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(alertId) &&
+          isValidRiskAlert(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'severity', 'riskScore', 'occurrenceCount', 'timePeriod', 'description', 'supportingRecords', 'assignedTo', 'resolutionNote', 'scoreBreakdown', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(alertId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 07: Risk Investigations ---
+      function isValidRiskInvestigation(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'alertId', 'alertTitle', 'modelUsed', 'summary', 'observedFacts', 'competingExplanations', 'missingInformation', 'recommendedSteps', 'correlationVsCausationNote', 'invokedTools', 'investigatedBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'alertId', 'alertTitle', 'modelUsed', 'summary', 'observedFacts', 'competingExplanations', 'missingInformation', 'recommendedSteps', 'correlationVsCausationNote', 'invokedTools', 'investigatedBy', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.alertId, 128) &&
+          isNonEmptyStr(data.alertTitle, 200) &&
+          isNonEmptyStr(data.modelUsed, 80) &&
+          isNonEmptyStr(data.summary, 4000) &&
+          data.observedFacts is list && data.observedFacts.size() <= 20 &&
+          data.competingExplanations is list && data.competingExplanations.size() <= 15 &&
+          data.missingInformation is list && data.missingInformation.size() <= 15 &&
+          data.recommendedSteps is list && data.recommendedSteps.size() <= 15 &&
+          isStr(data.correlationVsCausationNote, 1500) &&
+          data.invokedTools is list && data.invokedTools.size() <= 20 &&
+          isNonEmptyStr(data.investigatedBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /riskInvestigations/{investigationId} {
+        allow get: if isValidId(workspaceId) && isValidId(investigationId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(investigationId) &&
+          isValidRiskInvestigation(incoming()) && canOperate(workspaceId) &&
+          incoming().investigatedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(investigationId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 07: Risk Mitigation Plans ---
+      function isValidRiskMitigationPlan(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'alertId', 'alertTitle', 'actionTitle', 'department', 'ownerName', 'dueDate', 'status', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'alertId', 'alertTitle', 'actionTitle', 'department', 'ownerName', 'dueDate', 'linkedTaskId', 'status', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.alertId, 128) &&
+          isNonEmptyStr(data.alertTitle, 200) &&
+          isNonEmptyStr(data.actionTitle, 200) &&
+          isNonEmptyStr(data.department, 80) &&
+          isNonEmptyStr(data.ownerName, 160) &&
+          isNonEmptyStr(data.dueDate, 32) &&
+          (!('linkedTaskId' in data) || isStr(data.linkedTaskId, 128)) &&
+          data.status in ['PLANNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] &&
+          isStr(data.notes, 1500) &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /riskMitigationPlans/{planId} {
+        allow get: if isValidId(workspaceId) && isValidId(planId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(planId) &&
+          isValidRiskMitigationPlan(incoming()) && canOperate(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(planId) &&
+          isValidRiskMitigationPlan(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ownerName', 'dueDate', 'notes', 'linkedTaskId', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(planId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 07: Risk History (Immutable Audit & Comments) ---
+      function isValidRiskHistoryEntry(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'alertId', 'alertTitle', 'eventType', 'actorUid', 'actorLabel', 'comment', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'workspaceId', 'ownerId', 'authorizedUids', 'alertId', 'alertTitle', 'eventType', 'actorUid', 'actorLabel', 'previousStatus', 'newStatus', 'comment', 'createdAt', 'updatedAt']) &&
+          isNonEmptyStr(data.alertId, 128) &&
+          isNonEmptyStr(data.alertTitle, 200) &&
+          data.eventType in ['DETECTED', 'DEDUP_GROUPED', 'STATUS_CHANGED', 'ASSIGNED', 'COMMENT_ADDED', 'INVESTIGATED', 'MITIGATION_CREATED'] &&
+          isNonEmptyStr(data.actorUid, 128) &&
+          isNonEmptyStr(data.actorLabel, 160) &&
+          (!('previousStatus' in data) || isStr(data.previousStatus, 40)) &&
+          (!('newStatus' in data) || isStr(data.newStatus, 40)) &&
+          isStr(data.comment, 1500) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /riskHistory/{historyId} {
+        allow get: if isValidId(workspaceId) && isValidId(historyId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(historyId) &&
+          isValidRiskHistoryEntry(incoming()) && canOperate(workspaceId) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // --- Module 08: Knowledge Graph Entities ---
+      function isValidKnowledgeEntityType(val) {
+        return val in [
+          'PRODUCT', 'CUSTOMER', 'SUPPLIER', 'EMPLOYEE', 'LOCATION',
+          'SALE', 'INVOICE', 'EXPENSE', 'PURCHASE_ORDER', 'INVENTORY',
+          'BUSINESS_PROCESS', 'DOCUMENT', 'RISK', 'AI_RECOMMENDATION', 'MANAGEMENT_DECISION'
+        ];
+      }
+
+      function isValidKnowledgeEntity(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'entityType',
+            'canonicalName', 'normalizedName', 'aliases', 'categoryLabel',
+            'sourceBasis', 'sourceRecordType', 'sourceRecordId', 'confidence',
+            'status', 'attributesSummary', 'firstObservedAt', 'lastObservedAt',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'entityType',
+            'canonicalName', 'normalizedName', 'externalKey', 'aliases', 'categoryLabel',
+            'sourceBasis', 'sourceRecordType', 'sourceRecordId', 'confidence',
+            'status', 'mergedIntoEntityId', 'attributesSummary', 'attributes',
+            'firstObservedAt', 'lastObservedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidKnowledgeEntityType(data.entityType) &&
+          isNonEmptyStr(data.canonicalName, 200) &&
+          isNonEmptyStr(data.normalizedName, 200) &&
+          (!('externalKey' in data) || isStr(data.externalKey, 160)) &&
+          data.aliases is list && data.aliases.size() <= 25 &&
+          isNonEmptyStr(data.categoryLabel, 80) &&
+          data.sourceBasis in ['FACTUAL_RECORD', 'INFERRED_KNOWLEDGE'] &&
+          isNonEmptyStr(data.sourceRecordType, 80) &&
+          isNonEmptyStr(data.sourceRecordId, 128) &&
+          data.confidence is number && data.confidence >= 0 && data.confidence <= 1 &&
+          data.status in ['ACTIVE', 'MERGED', 'ARCHIVED'] &&
+          (!('mergedIntoEntityId' in data) || isStr(data.mergedIntoEntityId, 128)) &&
+          isStr(data.attributesSummary, 1500) &&
+          (!('attributes' in data) || data.attributes is map) &&
+          isNonEmptyStr(data.firstObservedAt, 40) &&
+          isNonEmptyStr(data.lastObservedAt, 40) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /knowledgeEntities/{entityId} {
+        allow get: if isValidId(workspaceId) && isValidId(entityId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(entityId) &&
+          isValidKnowledgeEntity(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(entityId) &&
+          isValidKnowledgeEntity(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'canonicalName', 'normalizedName', 'externalKey', 'aliases', 'confidence',
+            'status', 'mergedIntoEntityId', 'attributesSummary', 'attributes',
+            'lastObservedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(entityId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 08: Knowledge Graph Relationships ---
+      function isValidKnowledgeRelationship(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids',
+            'sourceEntityId', 'sourceEntityLabel', 'sourceEntityType',
+            'targetEntityId', 'targetEntityLabel', 'targetEntityType',
+            'relationshipType', 'knowledgeBasis', 'evidenceId', 'evidenceSource',
+            'confidence', 'validFrom', 'isActive', 'recordedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids',
+            'sourceEntityId', 'sourceEntityLabel', 'sourceEntityType',
+            'targetEntityId', 'targetEntityLabel', 'targetEntityType',
+            'relationshipType', 'knowledgeBasis', 'evidenceId', 'evidenceSource',
+            'confidence', 'validFrom', 'validTo', 'isActive', 'recordedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.sourceEntityId, 128) &&
+          isNonEmptyStr(data.sourceEntityLabel, 200) &&
+          isValidKnowledgeEntityType(data.sourceEntityType) &&
+          isNonEmptyStr(data.targetEntityId, 128) &&
+          isNonEmptyStr(data.targetEntityLabel, 200) &&
+          isValidKnowledgeEntityType(data.targetEntityType) &&
+          isNonEmptyStr(data.relationshipType, 80) &&
+          data.knowledgeBasis in ['FACTUAL_RECORD', 'INFERRED_KNOWLEDGE'] &&
+          isNonEmptyStr(data.evidenceId, 128) &&
+          isNonEmptyStr(data.evidenceSource, 300) &&
+          data.confidence is number && data.confidence >= 0 && data.confidence <= 1 &&
+          isNonEmptyStr(data.validFrom, 40) &&
+          (!('validTo' in data) || isStr(data.validTo, 40)) &&
+          data.isActive is bool &&
+          isNonEmptyStr(data.recordedAt, 40) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /knowledgeRelationships/{relId} {
+        allow get: if isValidId(workspaceId) && isValidId(relId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(relId) &&
+          isValidKnowledgeRelationship(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(relId) &&
+          isValidKnowledgeRelationship(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'sourceEntityId', 'sourceEntityLabel', 'targetEntityId', 'targetEntityLabel',
+            'confidence', 'validTo', 'isActive', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(relId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 08: Knowledge Evidence (Immutable Provenance) ---
+      function isValidKnowledgeEvidence(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'sourceType',
+            'sourceRefId', 'sourceTitle', 'excerpt', 'extractedBy', 'actorUid',
+            'observedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'sourceType',
+            'sourceRefId', 'sourceTitle', 'excerpt', 'extractedBy', 'actorUid',
+            'observedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          data.sourceType in [
+            'WORKSPACE_RECORD', 'UPLOADED_DOCUMENT', 'INVOICE',
+            'MEETING_RECORD', 'BUSINESS_REPORT', 'OPERATIONAL_EVENT', 'DECISION_LOG'
+          ] &&
+          isNonEmptyStr(data.sourceRefId, 128) &&
+          isNonEmptyStr(data.sourceTitle, 200) &&
+          isNonEmptyStr(data.excerpt, 2000) &&
+          isNonEmptyStr(data.extractedBy, 120) &&
+          isNonEmptyStr(data.actorUid, 128) &&
+          isNonEmptyStr(data.observedAt, 40) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /knowledgeEvidence/{evidenceId} {
+        allow get: if isValidId(workspaceId) && isValidId(evidenceId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(evidenceId) &&
+          isValidKnowledgeEvidence(incoming()) && canOperate(workspaceId) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // --- Module 08: Knowledge Documents ---
+      function isValidKnowledgeDocument(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'title', 'documentType',
+            'contentHash', 'excerpt', 'extractionStatus', 'modelUsed',
+            'extractedEntityCount', 'extractedRelationshipCount', 'extractedFactCount',
+            'promptInjectionFlagged', 'uploadedByUid', 'uploadedByLabel', 'documentDate',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'title', 'documentType',
+            'contentHash', 'excerpt', 'extractionStatus', 'modelUsed',
+            'extractedEntityCount', 'extractedRelationshipCount', 'extractedFactCount',
+            'promptInjectionFlagged', 'uploadedByUid', 'uploadedByLabel', 'documentDate',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.title, 200) &&
+          data.documentType in ['INVOICE', 'CONTRACT', 'MEETING_RECORD', 'BUSINESS_REPORT', 'SOP', 'OPERATIONAL_LOG', 'OTHER'] &&
+          isNonEmptyStr(data.contentHash, 80) &&
+          isNonEmptyStr(data.excerpt, 4000) &&
+          data.extractionStatus in ['PROCESSED', 'FAILED', 'PARTIAL'] &&
+          isNonEmptyStr(data.modelUsed, 80) &&
+          data.extractedEntityCount is number && data.extractedEntityCount >= 0 &&
+          data.extractedRelationshipCount is number && data.extractedRelationshipCount >= 0 &&
+          data.extractedFactCount is number && data.extractedFactCount >= 0 &&
+          data.promptInjectionFlagged is bool &&
+          isNonEmptyStr(data.uploadedByUid, 128) &&
+          isNonEmptyStr(data.uploadedByLabel, 160) &&
+          isNonEmptyStr(data.documentDate, 40) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /knowledgeDocuments/{documentId} {
+        allow get: if isValidId(workspaceId) && isValidId(documentId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(documentId) &&
+          isValidKnowledgeDocument(incoming()) && canOperate(workspaceId) &&
+          incoming().uploadedByUid == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(documentId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 08: Knowledge Temporal Facts (Retains History, Never Deletes) ---
+      function isValidKnowledgeFact(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'entityId', 'entityLabel',
+            'attributeKey', 'factValue', 'normalizedValue', 'knowledgeBasis',
+            'evidenceId', 'evidenceSource', 'confidence', 'validFrom', 'recordedAt',
+            'isSuperseded', 'conflictStatus', 'conflictingFactIds', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'entityId', 'entityLabel',
+            'attributeKey', 'factValue', 'normalizedValue', 'knowledgeBasis',
+            'evidenceId', 'evidenceSource', 'confidence', 'validFrom', 'validTo', 'recordedAt',
+            'isSuperseded', 'supersededByFactId', 'conflictStatus', 'conflictingFactIds',
+            'conflictNote', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.entityId, 128) &&
+          isNonEmptyStr(data.entityLabel, 200) &&
+          isNonEmptyStr(data.attributeKey, 80) &&
+          isNonEmptyStr(data.factValue, 600) &&
+          isNonEmptyStr(data.normalizedValue, 300) &&
+          data.knowledgeBasis in ['FACTUAL_RECORD', 'INFERRED_KNOWLEDGE'] &&
+          isNonEmptyStr(data.evidenceId, 128) &&
+          isNonEmptyStr(data.evidenceSource, 300) &&
+          data.confidence is number && data.confidence >= 0 && data.confidence <= 1 &&
+          isNonEmptyStr(data.validFrom, 40) &&
+          (!('validTo' in data) || isStr(data.validTo, 40)) &&
+          isNonEmptyStr(data.recordedAt, 40) &&
+          data.isSuperseded is bool &&
+          (!('supersededByFactId' in data) || isStr(data.supersededByFactId, 128)) &&
+          data.conflictStatus in ['NONE', 'CONFLICTING', 'RESOLVED_SUPERSEDED', 'RESOLVED_ACCEPTED'] &&
+          data.conflictingFactIds is list && data.conflictingFactIds.size() <= 20 &&
+          (!('conflictNote' in data) || isStr(data.conflictNote, 600)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /knowledgeFacts/{factId} {
+        allow get: if isValidId(workspaceId) && isValidId(factId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(factId) &&
+          isValidKnowledgeFact(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(factId) &&
+          isValidKnowledgeFact(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'entityId', 'entityLabel', 'validTo', 'isSuperseded',
+            'supersededByFactId', 'conflictStatus', 'conflictingFactIds',
+            'conflictNote', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      // --- Module 08: Knowledge History (Immutable Audit Timeline) ---
+      function isValidKnowledgeHistoryEntry(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'entityId', 'entityLabel',
+            'eventType', 'summary', 'actorUid', 'actorLabel', 'occurredAt',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'entityId', 'entityLabel',
+            'eventType', 'summary', 'relatedRecordId', 'evidenceId', 'actorUid',
+            'actorLabel', 'occurredAt', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.entityId, 128) &&
+          isNonEmptyStr(data.entityLabel, 200) &&
+          data.eventType in [
+            'ENTITY_CREATED', 'ENTITY_MERGED', 'RELATIONSHIP_ADDED',
+            'FACT_RECORDED', 'FACT_SUPERSEDED', 'CONTRADICTION_DETECTED',
+            'CONTRADICTION_RESOLVED', 'DOCUMENT_INGESTED', 'RESOLUTION_REJECTED'
+          ] &&
+          isNonEmptyStr(data.summary, 1500) &&
+          (!('relatedRecordId' in data) || isStr(data.relatedRecordId, 128)) &&
+          (!('evidenceId' in data) || isStr(data.evidenceId, 128)) &&
+          isNonEmptyStr(data.actorUid, 128) &&
+          isNonEmptyStr(data.actorLabel, 160) &&
+          isNonEmptyStr(data.occurredAt, 40) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /knowledgeHistory/{historyId} {
+        allow get: if isValidId(workspaceId) && isValidId(historyId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(historyId) &&
+          isValidKnowledgeHistoryEntry(incoming()) && canOperate(workspaceId) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // --- Module 08: Entity Resolution Candidates (Human Confirmation Queue) ---
+      function isValidEntityResolutionCandidate(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'entityType',
+            'primaryEntityId', 'primaryEntityName', 'candidateEntityId', 'candidateEntityName',
+            'similarityScore', 'thresholdUsed', 'matchSignals', 'status',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'entityType',
+            'primaryEntityId', 'primaryEntityName', 'candidateEntityId', 'candidateEntityName',
+            'similarityScore', 'thresholdUsed', 'matchSignals', 'status',
+            'reviewedByUid', 'reviewedByLabel', 'resolutionNote', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidKnowledgeEntityType(data.entityType) &&
+          isNonEmptyStr(data.primaryEntityId, 128) &&
+          isNonEmptyStr(data.primaryEntityName, 200) &&
+          isNonEmptyStr(data.candidateEntityId, 128) &&
+          isNonEmptyStr(data.candidateEntityName, 200) &&
+          data.similarityScore is number && data.similarityScore >= 0 && data.similarityScore <= 1 &&
+          data.thresholdUsed is number && data.thresholdUsed >= 0 && data.thresholdUsed <= 1 &&
+          data.matchSignals is list && data.matchSignals.size() <= 10 &&
+          data.status in ['PENDING', 'CONFIRMED_MERGED', 'REJECTED_DISTINCT'] &&
+          (!('reviewedByUid' in data) || isStr(data.reviewedByUid, 128)) &&
+          (!('reviewedByLabel' in data) || isStr(data.reviewedByLabel, 160)) &&
+          (!('resolutionNote' in data) || isStr(data.resolutionNote, 600)) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /entityResolutionCandidates/{candidateId} {
+        allow get: if isValidId(workspaceId) && isValidId(candidateId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing());
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(candidateId) &&
+          isValidEntityResolutionCandidate(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(candidateId) &&
+          isValidEntityResolutionCandidate(incoming()) && canOperate(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'reviewedByUid', 'reviewedByLabel', 'resolutionNote', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(candidateId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 09: Opt-in Secured Voice Assistant Sessions (No Raw Audio) ---
+      function isValidVoiceSessionRecord(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'actorUid', 'actorLabel',
+            'title', 'turnCount', 'summaryText', 'recordedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'actorUid', 'actorLabel',
+            'title', 'turnCount', 'summaryText', 'lastTopic', 'recordedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.actorUid, 128) &&
+          isNonEmptyStr(data.actorLabel, 160) &&
+          isNonEmptyStr(data.title, 200) &&
+          data.turnCount is number && data.turnCount >= 1 && data.turnCount <= 500 &&
+          isNonEmptyStr(data.summaryText, 4000) &&
+          (!('lastTopic' in data) || isStr(data.lastTopic, 200)) &&
+          isNonEmptyStr(data.recordedAt, 40) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /voiceSessions/{sessionId} {
+        allow get: if isValidId(workspaceId) && isValidId(sessionId) && isWorkspaceMember(workspaceId) &&
+          (existing().actorUid == request.auth.uid || isWorkspaceAdminOrOwner(workspaceId));
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(sessionId) &&
+          isValidVoiceSessionRecord(incoming()) && isWorkspaceMember(workspaceId) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(sessionId) && isWorkspaceMember(workspaceId) &&
+          (existing().actorUid == request.auth.uid || isWorkspaceAdminOrOwner(workspaceId));
+      }
+
+      // --- Module 11: Intelligent Data Connector ---
+      // Strictly prohibits plaintext credentials/tokens in Firestore; secrets reside exclusively in server-side AES-256-GCM vault.
+      function isValidDataConnector(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'providerId',
+            'category', 'authType', 'targetEntity', 'sourceIdField', 'syncMode',
+            'syncIntervalMinutes', 'status', 'hasStoredSecret', 'totalImportedCount',
+            'lastAddedCount', 'lastUpdatedCount', 'lastSkippedCount', 'createdBy',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'name', 'providerId',
+            'category', 'authType', 'targetEntity', 'endpointUrl', 'sheetId', 'sheetRange',
+            'sourceIdField', 'syncMode', 'syncIntervalMinutes', 'incrementalCursorField',
+            'lastIncrementalCursor', 'defaultCurrency', 'status', 'hasStoredSecret',
+            'credentialRefId', 'tokenExpiresAt', 'lastSyncAt', 'nextSyncAt', 'lastError',
+            'totalImportedCount', 'lastAddedCount', 'lastUpdatedCount', 'lastSkippedCount',
+            'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.name, 160) &&
+          data.providerId in [
+            'csv', 'excel', 'generic_rest_api', 'webhook_ingestion', 'google_sheets',
+            'quickbooks_online', 'xero_accounting', 'hubspot_crm', 'shopify_commerce',
+            'stripe_payments', 'netsuite_erp'
+          ] &&
+          data.category in [
+            'ACCOUNTING', 'CRM', 'ERP', 'INVENTORY', 'E_COMMERCE', 'PAYMENT',
+            'PROJECT_MANAGEMENT', 'CLOUD_STORAGE', 'TABULAR', 'CUSTOM_API', 'WEBHOOK'
+          ] &&
+          data.authType in ['NONE', 'API_KEY', 'BEARER_TOKEN', 'BASIC_AUTH', 'OAUTH2', 'HMAC_WEBHOOK'] &&
+          data.targetEntity in ['sales', 'expenses', 'products', 'customers', 'suppliers', 'inventory', 'invoices', 'operationsTasks'] &&
+          (!('endpointUrl' in data) || isStr(data.endpointUrl, 500)) &&
+          (!('sheetId' in data) || isStr(data.sheetId, 200)) &&
+          (!('sheetRange' in data) || isStr(data.sheetRange, 120)) &&
+          isNonEmptyStr(data.sourceIdField, 120) &&
+          data.syncMode in ['MANUAL', 'SCHEDULED', 'WEBHOOK'] &&
+          data.syncIntervalMinutes is number && data.syncIntervalMinutes >= 0 && data.syncIntervalMinutes <= 10080 &&
+          (!('incrementalCursorField' in data) || isStr(data.incrementalCursorField, 120)) &&
+          (!('lastIncrementalCursor' in data) || isStr(data.lastIncrementalCursor, 160)) &&
+          (!('defaultCurrency' in data) || isStr(data.defaultCurrency, 12)) &&
+          data.status in ['DRAFT', 'CONNECTED', 'PAUSED', 'AUTH_ERROR', 'ERROR', 'COMING_SOON', 'DISCONNECTED'] &&
+          data.hasStoredSecret is bool &&
+          (!('credentialRefId' in data) || isStr(data.credentialRefId, 160)) &&
+          (!('tokenExpiresAt' in data) || isStr(data.tokenExpiresAt, 64)) &&
+          (!('lastSyncAt' in data) || isStr(data.lastSyncAt, 64)) &&
+          (!('nextSyncAt' in data) || isStr(data.nextSyncAt, 64)) &&
+          (!('lastError' in data) || isStr(data.lastError, 1500)) &&
+          data.totalImportedCount is number && data.totalImportedCount >= 0 &&
+          data.lastAddedCount is number && data.lastAddedCount >= 0 &&
+          data.lastUpdatedCount is number && data.lastUpdatedCount >= 0 &&
+          data.lastSkippedCount is number && data.lastSkippedCount >= 0 &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /connectors/{connectorId} {
+        allow get: if isValidId(workspaceId) && isValidId(connectorId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(connectorId) &&
+          isValidDataConnector(incoming()) && isWorkspaceAdminOrOwner(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(connectorId) &&
+          isValidDataConnector(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'authType', 'targetEntity', 'endpointUrl', 'sheetId', 'sheetRange',
+            'sourceIdField', 'syncMode', 'syncIntervalMinutes', 'incrementalCursorField',
+            'lastIncrementalCursor', 'defaultCurrency', 'status', 'hasStoredSecret',
+            'credentialRefId', 'tokenExpiresAt', 'lastSyncAt', 'nextSyncAt', 'lastError',
+            'totalImportedCount', 'lastAddedCount', 'lastUpdatedCount', 'lastSkippedCount',
+            'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(connectorId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      function isValidConnectorMappingConfig(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'connectorId',
+            'targetEntity', 'version', 'sourceIdField', 'rules', 'createdBy',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'connectorId',
+            'targetEntity', 'version', 'sourceIdField', 'rules', 'createdBy',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.connectorId, 128) &&
+          data.targetEntity in ['sales', 'expenses', 'products', 'customers', 'suppliers', 'inventory', 'invoices', 'operationsTasks'] &&
+          data.version is number && data.version >= 1 && data.version <= 1000 &&
+          isNonEmptyStr(data.sourceIdField, 120) &&
+          data.rules is list && data.rules.size() <= 60 &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /connectorMappings/{mappingId} {
+        allow get: if isValidId(workspaceId) && isValidId(mappingId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(mappingId) &&
+          isValidConnectorMappingConfig(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(mappingId) &&
+          isValidConnectorMappingConfig(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['targetEntity', 'version', 'sourceIdField', 'rules', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(mappingId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      function isValidConnectorSyncRun(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'connectorId', 'connectorName',
+            'providerId', 'targetEntity', 'mode', 'status', 'startedAt', 'completedAt',
+            'fetchedCount', 'addedCount', 'updatedCount', 'skippedCount', 'failedCount',
+            'conflictCount', 'errorsSample', 'triggeredBy', 'createdAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'connectorId', 'connectorName',
+            'providerId', 'targetEntity', 'mode', 'status', 'startedAt', 'completedAt',
+            'fetchedCount', 'addedCount', 'updatedCount', 'skippedCount', 'failedCount',
+            'conflictCount', 'cursorBefore', 'cursorAfter', 'errorSummary',
+            'errorsSample', 'triggeredBy', 'createdAt'
+          ]) &&
+          isNonEmptyStr(data.connectorId, 128) &&
+          isNonEmptyStr(data.connectorName, 160) &&
+          isNonEmptyStr(data.providerId, 64) &&
+          data.targetEntity in ['sales', 'expenses', 'products', 'customers', 'suppliers', 'inventory', 'invoices', 'operationsTasks'] &&
+          data.mode in ['INITIAL', 'INCREMENTAL', 'WEBHOOK', 'PREVIEW'] &&
+          data.status in ['SUCCESS', 'PARTIAL', 'FAILED', 'AUTH_ERROR', 'RATE_LIMITED'] &&
+          isNonEmptyStr(data.startedAt, 64) &&
+          isNonEmptyStr(data.completedAt, 64) &&
+          data.fetchedCount is number && data.addedCount is number &&
+          data.updatedCount is number && data.skippedCount is number &&
+          data.failedCount is number && data.conflictCount is number &&
+          (!('cursorBefore' in data) || isStr(data.cursorBefore, 160)) &&
+          (!('cursorAfter' in data) || isStr(data.cursorAfter, 160)) &&
+          (!('errorSummary' in data) || isStr(data.errorSummary, 2000)) &&
+          data.errorsSample is list && data.errorsSample.size() <= 50 &&
+          isNonEmptyStr(data.triggeredBy, 128);
+      }
+
+      match /connectorSyncRuns/{runId} {
+        allow get: if isValidId(workspaceId) && isValidId(runId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(runId) &&
+          isValidConnectorSyncRun(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().triggeredBy == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(runId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      function isValidConnectorWebhookEvent(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'connectorId', 'eventId',
+            'eventType', 'signatureVerified', 'status', 'recordCount', 'receivedAt', 'createdAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'connectorId', 'eventId',
+            'eventType', 'signatureVerified', 'status', 'recordCount', 'receivedAt',
+            'errorMessage', 'createdAt'
+          ]) &&
+          isNonEmptyStr(data.connectorId, 128) &&
+          isNonEmptyStr(data.eventId, 160) &&
+          isNonEmptyStr(data.eventType, 120) &&
+          data.signatureVerified is bool &&
+          data.status in ['PROCESSED', 'DUPLICATE_IGNORED', 'REJECTED_SIGNATURE', 'FAILED'] &&
+          data.recordCount is number && data.recordCount >= 0 &&
+          isNonEmptyStr(data.receivedAt, 64) &&
+          (!('errorMessage' in data) || isStr(data.errorMessage, 1000));
+      }
+
+      match /connectorWebhookEvents/{eventId} {
+        allow get: if isValidId(workspaceId) && isValidId(eventId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(eventId) &&
+          isValidConnectorWebhookEvent(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(eventId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // --- Module 12: Business Decision Memory ---
+      function isValidBusinessDecision(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'title', 'category',
+            'description', 'problemStatement', 'expectedOutcomeSummary', 'decisionDate',
+            'decisionOwnerUid', 'decisionOwnerLabel', 'businessUnit', 'status', 'verdict',
+            'followUpDate', 'nextReviewDate', 'retentionPolicyDays', 'version',
+            'linkedEntityRefs', 'linkedRiskAlertIds', 'linkedScenarioIds',
+            'linkedRecommendationIds', 'linkedPreviousDecisionIds', 'createdBy',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'title', 'category',
+            'description', 'problemStatement', 'expectedOutcomeSummary', 'decisionDate',
+            'decisionOwnerUid', 'decisionOwnerLabel', 'businessUnit', 'status', 'verdict',
+            'followUpDate', 'nextReviewDate', 'retentionPolicyDays', 'version',
+            'linkedEntityRefs', 'linkedRiskAlertIds', 'linkedScenarioIds',
+            'linkedRecommendationIds', 'linkedPreviousDecisionIds', 'latestSnapshotId',
+            'aiSummary', 'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.title, 200) &&
+          data.category in ['FINANCIAL', 'INVENTORY', 'CUSTOMER', 'OPERATIONS', 'MARKETING', 'SUPPLIER', 'EXPANSION', 'TECHNOLOGY', 'STRATEGIC'] &&
+          isNonEmptyStr(data.description, 3000) &&
+          isNonEmptyStr(data.problemStatement, 2000) &&
+          isNonEmptyStr(data.expectedOutcomeSummary, 2000) &&
+          isNonEmptyStr(data.decisionDate, 40) &&
+          isNonEmptyStr(data.decisionOwnerUid, 128) &&
+          isNonEmptyStr(data.decisionOwnerLabel, 160) &&
+          isNonEmptyStr(data.businessUnit, 120) &&
+          data.status in ['PROPOSED', 'APPROVED', 'IN_EXECUTION', 'MONITORING', 'REVIEWED', 'ARCHIVED'] &&
+          data.verdict in ['PENDING', 'SUCCESSFUL', 'UNSUCCESSFUL', 'MIXED', 'INCONCLUSIVE'] &&
+          isNonEmptyStr(data.followUpDate, 40) &&
+          isNonEmptyStr(data.nextReviewDate, 40) &&
+          data.retentionPolicyDays is number && data.retentionPolicyDays >= 30 && data.retentionPolicyDays <= 36500 &&
+          data.version is number && data.version >= 1 &&
+          data.linkedEntityRefs is list && data.linkedEntityRefs.size() <= 40 &&
+          data.linkedRiskAlertIds is list && data.linkedRiskAlertIds.size() <= 30 &&
+          data.linkedScenarioIds is list && data.linkedScenarioIds.size() <= 30 &&
+          data.linkedRecommendationIds is list && data.linkedRecommendationIds.size() <= 30 &&
+          data.linkedPreviousDecisionIds is list && data.linkedPreviousDecisionIds.size() <= 30 &&
+          (!('latestSnapshotId' in data) || isStr(data.latestSnapshotId, 128)) &&
+          (!('aiSummary' in data) || isStr(data.aiSummary, 4000)) &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /businessDecisions/{decisionId} {
+        allow get: if isValidId(workspaceId) && isValidId(decisionId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(decisionId) &&
+          isValidBusinessDecision(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(decisionId) &&
+          isValidBusinessDecision(incoming()) &&
+          (
+            (incoming().status == 'ARCHIVED' && isWorkspaceAdminOrOwner(workspaceId)) ||
+            (incoming().status != 'ARCHIVED' && canAnalyzeOrWriteData(workspaceId))
+          ) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'description', 'problemStatement', 'expectedOutcomeSummary',
+            'decisionOwnerUid', 'decisionOwnerLabel', 'businessUnit', 'status', 'verdict',
+            'followUpDate', 'nextReviewDate', 'retentionPolicyDays', 'version',
+            'linkedEntityRefs', 'linkedRiskAlertIds', 'linkedScenarioIds',
+            'linkedRecommendationIds', 'linkedPreviousDecisionIds', 'latestSnapshotId',
+            'aiSummary', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(decisionId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      function isValidDecisionEvidenceRecord(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'evidenceType', 'title', 'sourceRefId', 'summary', 'recordedAt',
+            'addedBy', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'evidenceType', 'title', 'sourceRefId', 'summary', 'metricValue',
+            'metricUnit', 'recordedAt', 'addedBy', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.decisionId, 128) &&
+          data.evidenceType in ['FINANCIAL_METRIC', 'SCENARIO', 'RISK_ALERT', 'REPORT', 'SUPPLIER_RECORD', 'CUSTOMER_RECORD', 'INVENTORY_RECORD', 'AI_RECOMMENDATION', 'EXTERNAL_DOC'] &&
+          isNonEmptyStr(data.title, 200) &&
+          isNonEmptyStr(data.sourceRefId, 160) &&
+          isNonEmptyStr(data.summary, 2000) &&
+          (!('metricValue' in data) || data.metricValue is number) &&
+          (!('metricUnit' in data) || isStr(data.metricUnit, 32)) &&
+          isNonEmptyStr(data.recordedAt, 40) &&
+          isNonEmptyStr(data.addedBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /decisionEvidence/{evidenceId} {
+        allow get: if isValidId(workspaceId) && isValidId(evidenceId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(evidenceId) &&
+          isValidDecisionEvidenceRecord(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().addedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(evidenceId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      function isValidDecisionAssumption(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'statement', 'category', 'confidenceLevel', 'validationStatus',
+            'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'statement', 'category', 'confidenceLevel', 'validationStatus',
+            'validationNotes', 'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.decisionId, 128) &&
+          isNonEmptyStr(data.statement, 1000) &&
+          data.category in ['DEMAND', 'COST', 'SUPPLIER', 'PRICING', 'TIMELINE', 'CAPACITY', 'OTHER'] &&
+          data.confidenceLevel in ['LOW', 'MEDIUM', 'HIGH'] &&
+          data.validationStatus in ['UNVERIFIED', 'VALIDATED', 'INVALIDATED', 'PARTIAL'] &&
+          (!('validationNotes' in data) || isStr(data.validationNotes, 1000)) &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /decisionAssumptions/{assumptionId} {
+        allow get: if isValidId(workspaceId) && isValidId(assumptionId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(assumptionId) &&
+          isValidDecisionAssumption(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(assumptionId) &&
+          isValidDecisionAssumption(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['validationStatus', 'validationNotes', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(assumptionId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      function isValidDecisionAlternative(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'title', 'description', 'estimatedUpside', 'estimatedRisk',
+            'rejectionReason', 'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'title', 'description', 'estimatedUpside', 'estimatedRisk',
+            'rejectionReason', 'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.decisionId, 128) &&
+          isNonEmptyStr(data.title, 200) &&
+          isNonEmptyStr(data.description, 1500) &&
+          isNonEmptyStr(data.estimatedUpside, 600) &&
+          isNonEmptyStr(data.estimatedRisk, 600) &&
+          isNonEmptyStr(data.rejectionReason, 1000) &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /decisionAlternatives/{alternativeId} {
+        allow get: if isValidId(workspaceId) && isValidId(alternativeId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(alternativeId) &&
+          isValidDecisionAlternative(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(alternativeId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // Immutable Historical Decision Snapshot (cannot be edited or deleted)
+      function isValidDecisionSnapshot(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'snapshotVersion', 'capturedAt', 'capturedBy', 'metrics',
+            'openRiskTitles', 'dataCompletenessNote', 'createdAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'snapshotVersion', 'capturedAt', 'capturedBy', 'metrics',
+            'openRiskTitles', 'dataCompletenessNote', 'createdAt'
+          ]) &&
+          isNonEmptyStr(data.decisionId, 128) &&
+          data.snapshotVersion is number && data.snapshotVersion >= 1 &&
+          isNonEmptyStr(data.capturedAt, 40) &&
+          isNonEmptyStr(data.capturedBy, 128) &&
+          data.metrics is map &&
+          data.openRiskTitles is list && data.openRiskTitles.size() <= 40 &&
+          isNonEmptyStr(data.dataCompletenessNote, 800);
+      }
+
+      match /decisionSnapshots/{snapshotId} {
+        allow get: if isValidId(workspaceId) && isValidId(snapshotId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(snapshotId) &&
+          isValidDecisionSnapshot(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().capturedBy == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      function isValidDecisionOutcomeMetric(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'metricKey', 'metricLabel', 'unit', 'expectedValue', 'baselineValue',
+            'status', 'sourceNote', 'recordedBy', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'metricKey', 'metricLabel', 'unit', 'expectedValue', 'baselineValue',
+            'actualValue', 'varianceAbsolute', 'variancePct', 'measurementDate',
+            'status', 'sourceNote', 'recordedBy', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.decisionId, 128) &&
+          isNonEmptyStr(data.metricKey, 64) &&
+          isNonEmptyStr(data.metricLabel, 160) &&
+          data.unit in ['CURRENCY', 'PERCENT', 'COUNT', 'DAYS'] &&
+          data.expectedValue is number &&
+          data.baselineValue is number &&
+          (!('actualValue' in data) || data.actualValue == null || data.actualValue is number) &&
+          (!('varianceAbsolute' in data) || data.varianceAbsolute == null || data.varianceAbsolute is number) &&
+          (!('variancePct' in data) || data.variancePct == null || data.variancePct is number) &&
+          (!('measurementDate' in data) || isStr(data.measurementDate, 40)) &&
+          data.status in ['AWAITING_ACTUAL', 'ON_TARGET', 'EXCEEDED', 'BELOW_TARGET'] &&
+          isNonEmptyStr(data.sourceNote, 500) &&
+          isNonEmptyStr(data.recordedBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /decisionOutcomeMetrics/{metricId} {
+        allow get: if isValidId(workspaceId) && isValidId(metricId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(metricId) &&
+          isValidDecisionOutcomeMetric(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(metricId) &&
+          isValidDecisionOutcomeMetric(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'actualValue', 'varianceAbsolute', 'variancePct', 'measurementDate',
+            'status', 'sourceNote', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(metricId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      function isValidDecisionReview(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'decisionTitle', 'reviewerUid', 'reviewerLabel', 'scheduledDate',
+            'status', 'verdict', 'assessmentNotes', 'confoundingFactorsNote',
+            'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'decisionTitle', 'reviewerUid', 'reviewerLabel', 'scheduledDate',
+            'completedDate', 'status', 'verdict', 'assessmentNotes',
+            'unexpectedConsequences', 'confoundingFactorsNote', 'createdBy',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.decisionId, 128) &&
+          isNonEmptyStr(data.decisionTitle, 200) &&
+          isNonEmptyStr(data.reviewerUid, 128) &&
+          isNonEmptyStr(data.reviewerLabel, 160) &&
+          isNonEmptyStr(data.scheduledDate, 40) &&
+          (!('completedDate' in data) || isStr(data.completedDate, 40)) &&
+          data.status in ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE'] &&
+          data.verdict in ['PENDING', 'SUCCESSFUL', 'UNSUCCESSFUL', 'MIXED', 'INCONCLUSIVE'] &&
+          isStr(data.assessmentNotes, 3000) &&
+          (!('unexpectedConsequences' in data) || isStr(data.unexpectedConsequences, 1500)) &&
+          isStr(data.confoundingFactorsNote, 1500) &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /decisionReviews/{reviewId} {
+        allow get: if isValidId(workspaceId) && isValidId(reviewId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(reviewId) &&
+          isValidDecisionReview(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(workspaceId) && isValidId(reviewId) &&
+          isValidDecisionReview(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'reviewerUid', 'reviewerLabel', 'scheduledDate', 'completedDate',
+            'status', 'verdict', 'assessmentNotes', 'unexpectedConsequences',
+            'confoundingFactorsNote', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(reviewId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      function isValidDecisionLesson(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'decisionTitle', 'category', 'patternType', 'title', 'summary',
+            'supportingMetricsNote', 'confoundingCaveat', 'actionableGuidance',
+            'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'decisionTitle', 'category', 'patternType', 'title', 'summary',
+            'supportingMetricsNote', 'confoundingCaveat', 'actionableGuidance',
+            'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.decisionId, 128) &&
+          isNonEmptyStr(data.decisionTitle, 200) &&
+          data.category in ['FINANCIAL', 'INVENTORY', 'CUSTOMER', 'OPERATIONS', 'MARKETING', 'SUPPLIER', 'EXPANSION', 'TECHNOLOGY', 'STRATEGIC'] &&
+          data.patternType in ['REPEATED_SUCCESS', 'REPEATED_FAILURE', 'INCORRECT_ASSUMPTION', 'UNDERESTIMATED_COST', 'OVEROPTIMISTIC_FORECAST', 'UNEXPECTED_CONSEQUENCE'] &&
+          isNonEmptyStr(data.title, 200) &&
+          isNonEmptyStr(data.summary, 2000) &&
+          isNonEmptyStr(data.supportingMetricsNote, 1000) &&
+          isNonEmptyStr(data.confoundingCaveat, 1000) &&
+          isNonEmptyStr(data.actionableGuidance, 1000) &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /decisionLessons/{lessonId} {
+        allow get: if isValidId(workspaceId) && isValidId(lessonId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(lessonId) &&
+          isValidDecisionLesson(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(lessonId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+
+      // Immutable Decision Edit & Outcome History (never updated or deleted)
+      function isValidDecisionHistoryEntry(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'version', 'eventType', 'actorUid', 'actorLabel', 'summary',
+            'recordedAt', 'createdAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'workspaceId', 'ownerId', 'authorizedUids', 'decisionId',
+            'version', 'eventType', 'actorUid', 'actorLabel', 'summary',
+            'previousStateSummary', 'recordedAt', 'createdAt'
+          ]) &&
+          isNonEmptyStr(data.decisionId, 128) &&
+          data.version is number && data.version >= 1 &&
+          data.eventType in ['CREATED', 'UPDATED', 'EVIDENCE_ADDED', 'ASSUMPTION_UPDATED', 'SNAPSHOT_CAPTURED', 'OUTCOME_RECORDED', 'REVIEWED', 'ARCHIVED'] &&
+          isNonEmptyStr(data.actorUid, 128) &&
+          isNonEmptyStr(data.actorLabel, 160) &&
+          isNonEmptyStr(data.summary, 2000) &&
+          (!('previousStateSummary' in data) || isStr(data.previousStateSummary, 1000)) &&
+          isNonEmptyStr(data.recordedAt, 40);
+      }
+
+      match /decisionHistory/{historyId} {
+        allow get: if isValidId(workspaceId) && isValidId(historyId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(historyId) &&
+          isValidDecisionHistoryEntry(incoming()) && canAnalyzeOrWriteData(workspaceId) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // --- Unified Business Event Bus (Immutable Domain Events) ---
+      function isValidBusinessEvent(data) {
+        return isValidBaseScopedDoc(data, workspaceId) &&
+          data.keys().hasAll([
+            'id', 'eventId', 'workspaceId', 'ownerId', 'authorizedUids',
+            'eventType', 'sourceEntity', 'sourceEntityId', 'timestamp',
+            'payload', 'version', 'correlationId', 'idempotencyKey',
+            'processingStatus', 'reactionsTriggered', 'actorUid', 'createdAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'eventId', 'workspaceId', 'ownerId', 'authorizedUids',
+            'eventType', 'sourceEntity', 'sourceEntityId', 'timestamp',
+            'payload', 'version', 'correlationId', 'idempotencyKey',
+            'processingStatus', 'reactionsTriggered', 'actorUid', 'createdAt'
+          ]) &&
+          isNonEmptyStr(data.eventId, 128) &&
+          data.eventType in [
+            'sales.record.created',
+            'inventory.stock.updated',
+            'supplier.delivery.delayed',
+            'invoice.overdue.detected',
+            'risk.alert.created',
+            'scenario.completed',
+            'workflow.approval.requested',
+            'decision.recorded',
+            'connector.sync.completed'
+          ] &&
+          isNonEmptyStr(data.sourceEntity, 120) &&
+          isNonEmptyStr(data.sourceEntityId, 128) &&
+          isNonEmptyStr(data.timestamp, 64) &&
+          data.payload is map &&
+          isNonEmptyStr(data.version, 16) &&
+          isNonEmptyStr(data.correlationId, 128) &&
+          isNonEmptyStr(data.idempotencyKey, 160) &&
+          data.processingStatus in ['PROCESSED', 'DUPLICATE_IGNORED'] &&
+          data.reactionsTriggered is list &&
+          data.reactionsTriggered.size() <= 20 &&
+          isNonEmptyStr(data.actorUid, 128);
+      }
+
+      match /businessEvents/{eventId} {
+        allow get: if isValidId(workspaceId) && isValidId(eventId) && isWorkspaceMember(workspaceId);
+        allow list: if isAuthorizedListItem(existing()) && isWorkspaceMember(workspaceId);
+        allow create: if isVerified() && isValidId(workspaceId) && isValidId(eventId) &&
+          isValidBusinessEvent(incoming()) && canOperate(workspaceId) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(eventId) && isWorkspaceAdminOrOwner(workspaceId);
+      }
+    }
+
+    // --- Module 10: Multi-Company Portfolio Intelligence ---
+    function portfolioMemberPath(portfolioId, uid) {
+      return /databases/$(database)/documents/portfolios/$(portfolioId)/portfolioMembers/$(uid);
+    }
+
+    function isPortfolioMember(portfolioId) {
+      return isVerified() &&
+        exists(portfolioMemberPath(portfolioId, request.auth.uid)) &&
+        get(portfolioMemberPath(portfolioId, request.auth.uid)).data.status == 'ACTIVE';
+    }
+
+    function portfolioMemberRole(portfolioId) {
+      return get(portfolioMemberPath(portfolioId, request.auth.uid)).data.role;
+    }
+
+    function isPortfolioOwnerOrAdmin(portfolioId) {
+      return isPortfolioMember(portfolioId) &&
+        portfolioMemberRole(portfolioId) in ['PORTFOLIO_OWNER', 'PORTFOLIO_ADMIN'];
+    }
+
+    function canAnalyzePortfolio(portfolioId) {
+      return isPortfolioMember(portfolioId) &&
+        portfolioMemberRole(portfolioId) in ['PORTFOLIO_OWNER', 'PORTFOLIO_ADMIN', 'COMPANY_ADMIN', 'COMPANY_ANALYST'];
+    }
+
+    function isValidPortfolio(data, portfolioId) {
+      return data.keys().hasAll([
+          'id', 'name', 'description', 'baseCurrency', 'reportingPeriod',
+          'exchangeRates', 'fxMethodologyNote', 'ownerId', 'authorizedUids',
+          'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'description', 'baseCurrency', 'reportingPeriod',
+          'exchangeRates', 'fxMethodologyNote', 'ownerId', 'authorizedUids',
+          'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        isNonEmptyStr(data.id, 128) &&
+        data.id == portfolioId &&
+        isNonEmptyStr(data.name, 140) &&
+        isStr(data.description, 1000) &&
+        isNonEmptyStr(data.baseCurrency, 12) &&
+        data.reportingPeriod in ['Monthly', 'Quarterly', 'Annual'] &&
+        data.exchangeRates is map &&
+        isStr(data.fxMethodologyNote, 600) &&
+        isNonEmptyStr(data.ownerId, 128) &&
+        data.authorizedUids is list &&
+        data.authorizedUids.size() >= 1 &&
+        data.authorizedUids.size() <= 25 &&
+        data.authorizedUids[0] is string &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /portfolios/{portfolioId} {
+      allow get: if isValidId(portfolioId) && (isPortfolioMember(portfolioId) || (isVerified() && existing().ownerId == request.auth.uid));
+      allow list: if isAuthorizedListItem(existing());
+      allow create: if isVerified() && isValidId(portfolioId) &&
+        isValidPortfolio(incoming(), portfolioId) &&
+        incoming().ownerId == request.auth.uid &&
+        request.auth.uid in incoming().authorizedUids &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(portfolioId) &&
+        isValidPortfolio(incoming(), portfolioId) &&
+        isPortfolioOwnerOrAdmin(portfolioId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'baseCurrency', 'reportingPeriod',
+          'exchangeRates', 'fxMethodologyNote', 'authorizedUids', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(portfolioId) && existing().ownerId == request.auth.uid;
+
+      // --- Portfolio Members (Master Gate) ---
+      function isValidPortfolioMember(data, memberId) {
+        return data.keys().hasAll([
+            'uid', 'portfolioId', 'ownerId', 'authorizedUids', 'email',
+            'displayName', 'role', 'assignedWorkspaceIds', 'status', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'uid', 'portfolioId', 'ownerId', 'authorizedUids', 'email',
+            'displayName', 'role', 'assignedWorkspaceIds', 'status', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.uid, 128) &&
+          data.uid == memberId &&
+          isNonEmptyStr(data.portfolioId, 128) &&
+          data.portfolioId == portfolioId &&
+          isNonEmptyStr(data.ownerId, 128) &&
+          data.authorizedUids is list &&
+          data.authorizedUids.size() >= 1 &&
+          data.authorizedUids.size() <= 25 &&
+          data.authorizedUids[0] is string &&
+          isNonEmptyStr(data.email, 256) &&
+          isNonEmptyStr(data.displayName, 120) &&
+          data.role in ['PORTFOLIO_OWNER', 'PORTFOLIO_ADMIN', 'COMPANY_ADMIN', 'COMPANY_ANALYST', 'COMPANY_VIEWER'] &&
+          data.assignedWorkspaceIds is list &&
+          data.assignedWorkspaceIds.size() <= 30 &&
+          data.status in ['ACTIVE', 'REVOKED'] &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
+      match /portfolioMembers/{memberId} {
+        allow get: if isValidId(portfolioId) && isValidId(memberId) && (isPortfolioMember(portfolioId) || (isVerified() && request.auth.uid == memberId));
+        allow list: if isAuthorizedListItem(existing()) && isPortfolioMember(portfolioId);
+        allow create: if isVerified() && isValidId(portfolioId) && isValidId(memberId) &&
+          isValidPortfolioMember(incoming(), memberId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            (request.auth.uid == memberId && incoming().role == 'PORTFOLIO_OWNER' &&
+              getAfter(/databases/$(database)/documents/portfolios/$(portfolioId)).data.ownerId == request.auth.uid) ||
+            isPortfolioOwnerOrAdmin(portfolioId)
+          );
+        allow update: if isVerified() && isValidId(portfolioId) && isValidId(memberId) &&
+          isValidPortfolioMember(incoming(), memberId) &&
+          isPortfolioOwnerOrAdmin(portfolioId) &&
+          incoming().uid == existing().uid &&
+          incoming().portfolioId == existing().portfolioId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'role', 'assignedWorkspaceIds', 'status', 'displayName', 'authorizedUids', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(portfolioId) && isValidId(memberId) &&
+          isPortfolioOwnerOrAdmin(portfolioId) && memberId != request.auth.uid;
+      }
+
+      // --- Portfolio Workspace Access (Explicit & Revocable Association) ---
+      function isValidPortfolioWorkspaceAccess(data) {
+        return data.keys().hasAll([
+            'id', 'portfolioId', 'workspaceId', 'workspaceName', 'industry',
+            'currency', 'reportingPeriod', 'ownerId', 'authorizedUids',
+            'allowedUids', 'status', 'addedByUid', 'isDemo', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'portfolioId', 'workspaceId', 'workspaceName', 'industry',
+            'currency', 'reportingPeriod', 'employeeCount', 'ownerId', 'authorizedUids',
+            'allowedUids', 'status', 'addedByUid', 'isDemo', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.id, 128) &&
+          isNonEmptyStr(data.portfolioId, 128) &&
+          data.portfolioId == portfolioId &&
+          isNonEmptyStr(data.workspaceId, 128) &&
+          isNonEmptyStr(data.workspaceName, 160) &&
+          isStr(data.industry, 64) &&
+          isNonEmptyStr(data.currency, 12) &&
+          data.reportingPeriod in ['Monthly', 'Quarterly', 'Annual'] &&
+          (!('employeeCount' in data) || data.employeeCount is number) &&
+          isNonEmptyStr(data.ownerId, 128) &&
+          data.authorizedUids is list && data.authorizedUids.size() >= 1 && data.authorizedUids.size() <= 25 &&
+          data.allowedUids is list && data.allowedUids.size() >= 1 && data.allowedUids.size() <= 25 &&
+          data.status in ['ACTIVE', 'REVOKED'] &&
+          isNonEmptyStr(data.addedByUid, 128) &&
+          data.isDemo is bool &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
+      match /portfolioWorkspaceAccess/{accessId} {
+        allow get: if isValidId(portfolioId) && isValidId(accessId) && isPortfolioMember(portfolioId) &&
+          request.auth.uid in existing().allowedUids;
+        allow list: if isAuthorizedListItem(existing()) && isPortfolioMember(portfolioId);
+        allow create: if isVerified() && isValidId(portfolioId) && isValidId(accessId) &&
+          isValidPortfolioWorkspaceAccess(incoming()) &&
+          isPortfolioOwnerOrAdmin(portfolioId) &&
+          exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId)/members/$(request.auth.uid)) &&
+          incoming().addedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(portfolioId) && isValidId(accessId) &&
+          isValidPortfolioWorkspaceAccess(incoming()) &&
+          isPortfolioOwnerOrAdmin(portfolioId) &&
+          incoming().id == existing().id &&
+          incoming().portfolioId == existing().portfolioId &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'workspaceName', 'industry', 'currency', 'reportingPeriod',
+            'employeeCount', 'authorizedUids', 'allowedUids', 'status', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(portfolioId) && isValidId(accessId) && isPortfolioOwnerOrAdmin(portfolioId);
+      }
+
+      // --- Portfolio Consolidated Reports ---
+      function isValidPortfolioReport(data) {
+        return data.keys().hasAll([
+            'id', 'portfolioId', 'ownerId', 'authorizedUids', 'title',
+            'baseCurrency', 'reportingPeriod', 'includedWorkspaceIds', 'excludedWorkspaces',
+            'totalRevenueBase', 'totalOperatingExpensesBase', 'totalOperatingProfitBase',
+            'weightedOperatingMarginPct', 'totalInventoryExposureBase',
+            'totalOverdueReceivablesBase', 'totalOpenRisks', 'summary',
+            'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'portfolioId', 'ownerId', 'authorizedUids', 'title',
+            'baseCurrency', 'reportingPeriod', 'includedWorkspaceIds', 'excludedWorkspaces',
+            'totalRevenueBase', 'totalOperatingExpensesBase', 'totalOperatingProfitBase',
+            'weightedOperatingMarginPct', 'totalCashBase', 'totalInventoryExposureBase',
+            'totalOverdueReceivablesBase', 'totalOpenRisks', 'summary',
+            'createdBy', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.id, 128) &&
+          data.portfolioId == portfolioId &&
+          isNonEmptyStr(data.ownerId, 128) &&
+          data.authorizedUids is list && data.authorizedUids.size() >= 1 && data.authorizedUids.size() <= 25 &&
+          isNonEmptyStr(data.title, 200) &&
+          isNonEmptyStr(data.baseCurrency, 12) &&
+          data.reportingPeriod in ['Monthly', 'Quarterly', 'Annual'] &&
+          data.includedWorkspaceIds is list && data.includedWorkspaceIds.size() <= 30 &&
+          data.excludedWorkspaces is list && data.excludedWorkspaces.size() <= 30 &&
+          data.totalRevenueBase is number &&
+          data.totalOperatingExpensesBase is number &&
+          data.totalOperatingProfitBase is number &&
+          data.weightedOperatingMarginPct is number &&
+          (!('totalCashBase' in data) || data.totalCashBase == null || data.totalCashBase is number) &&
+          data.totalInventoryExposureBase is number &&
+          data.totalOverdueReceivablesBase is number &&
+          data.totalOpenRisks is number &&
+          isNonEmptyStr(data.summary, 3000) &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
+      match /portfolioReports/{reportId} {
+        allow get: if isValidId(portfolioId) && isValidId(reportId) && isPortfolioMember(portfolioId);
+        allow list: if isAuthorizedListItem(existing()) && isPortfolioMember(portfolioId);
+        allow create: if isVerified() && isValidId(portfolioId) && isValidId(reportId) &&
+          isValidPortfolioReport(incoming()) && canAnalyzePortfolio(portfolioId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(portfolioId) && isValidId(reportId) && isPortfolioOwnerOrAdmin(portfolioId);
+      }
+
+      // --- Portfolio Comparisons ---
+      function isValidPortfolioComparison(data) {
+        return data.keys().hasAll([
+            'id', 'portfolioId', 'ownerId', 'authorizedUids', 'title',
+            'workspaceIds', 'normalizedBy', 'metricsSnapshot', 'createdBy',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'portfolioId', 'ownerId', 'authorizedUids', 'title',
+            'workspaceIds', 'normalizedBy', 'metricsSnapshot', 'createdBy',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.id, 128) &&
+          data.portfolioId == portfolioId &&
+          isNonEmptyStr(data.ownerId, 128) &&
+          data.authorizedUids is list && data.authorizedUids.size() >= 1 && data.authorizedUids.size() <= 25 &&
+          isNonEmptyStr(data.title, 200) &&
+          data.workspaceIds is list && data.workspaceIds.size() <= 30 &&
+          data.normalizedBy in ['NONE', 'REVENUE_RATIO', 'PER_EMPLOYEE'] &&
+          data.metricsSnapshot is list && data.metricsSnapshot.size() <= 30 &&
+          isNonEmptyStr(data.createdBy, 128) &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
+      match /portfolioComparisons/{comparisonId} {
+        allow get: if isValidId(portfolioId) && isValidId(comparisonId) && isPortfolioMember(portfolioId);
+        allow list: if isAuthorizedListItem(existing()) && isPortfolioMember(portfolioId);
+        allow create: if isVerified() && isValidId(portfolioId) && isValidId(comparisonId) &&
+          isValidPortfolioComparison(incoming()) && canAnalyzePortfolio(portfolioId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(portfolioId) && isValidId(comparisonId) && isPortfolioOwnerOrAdmin(portfolioId);
+      }
+
+      // --- Portfolio Cross-Company Insights ---
+      function isValidPortfolioInsight(data) {
+        return data.keys().hasAll([
+            'id', 'portfolioId', 'ownerId', 'authorizedUids', 'category',
+            'title', 'patternSummary', 'affectedWorkspaceIds', 'affectedWorkspaceNames',
+            'causationCaveat', 'severity', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'portfolioId', 'ownerId', 'authorizedUids', 'category',
+            'title', 'patternSummary', 'affectedWorkspaceIds', 'affectedWorkspaceNames',
+            'causationCaveat', 'severity', 'createdAt', 'updatedAt'
+          ]) &&
+          isNonEmptyStr(data.id, 128) &&
+          data.portfolioId == portfolioId &&
+          isNonEmptyStr(data.ownerId, 128) &&
+          data.authorizedUids is list && data.authorizedUids.size() >= 1 && data.authorizedUids.size() <= 25 &&
+          data.category in ['SUPPLIER_DELAY', 'BOTTLENECK', 'EXPENSE_EFFICIENCY', 'INVENTORY_RISK', 'RECEIVABLES'] &&
+          isNonEmptyStr(data.title, 200) &&
+          isNonEmptyStr(data.patternSummary, 2000) &&
+          data.affectedWorkspaceIds is list && data.affectedWorkspaceIds.size() <= 30 &&
+          data.affectedWorkspaceNames is list && data.affectedWorkspaceNames.size() <= 30 &&
+          isNonEmptyStr(data.causationCaveat, 1000) &&
+          data.severity in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
+      match /portfolioInsights/{insightId} {
+        allow get: if isValidId(portfolioId) && isValidId(insightId) && isPortfolioMember(portfolioId);
+        allow list: if isAuthorizedListItem(existing()) && isPortfolioMember(portfolioId);
+        allow create: if isVerified() && isValidId(portfolioId) && isValidId(insightId) &&
+          isValidPortfolioInsight(incoming()) && canAnalyzePortfolio(portfolioId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(portfolioId) && isValidId(insightId) && isPortfolioOwnerOrAdmin(portfolioId);
+      }
+
+      // --- Portfolio Audit Logs (Immutable) ---
+      function isValidPortfolioAuditLog(data) {
+        return data.keys().hasAll([
+            'id', 'portfolioId', 'ownerId', 'authorizedUids',
+            'actorUid', 'actorEmail', 'actionType', 'targetEntity', 'summary', 'createdAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'portfolioId', 'ownerId', 'authorizedUids',
+            'actorUid', 'actorEmail', 'actionType', 'targetEntity', 'summary', 'createdAt'
+          ]) &&
+          isNonEmptyStr(data.id, 128) &&
+          data.portfolioId == portfolioId &&
+          isNonEmptyStr(data.ownerId, 128) &&
+          data.authorizedUids is list && data.authorizedUids.size() >= 1 && data.authorizedUids.size() <= 25 &&
+          isNonEmptyStr(data.actorUid, 128) &&
+          isStr(data.actorEmail, 256) &&
+          isNonEmptyStr(data.actionType, 80) &&
+          isNonEmptyStr(data.targetEntity, 128) &&
+          isNonEmptyStr(data.summary, 2000) &&
+          data.createdAt is timestamp;
+      }
+
+      match /portfolioAuditLogs/{logId} {
+        allow get: if isValidId(portfolioId) && isValidId(logId) && isPortfolioMember(portfolioId);
+        allow list: if isAuthorizedListItem(existing()) && isPortfolioMember(portfolioId);
+        allow create: if isVerified() && isValidId(portfolioId) && isValidId(logId) &&
+          isValidPortfolioAuditLog(incoming()) && isPortfolioMember(portfolioId) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

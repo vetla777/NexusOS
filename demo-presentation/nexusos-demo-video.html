@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NexusOS — Complete Client Demo Video (All 28 Components &amp; 12 Engines)</title>
+  <style>
+    :root { --bg:#020617; --panel:#0f172a; --border:#1e293b; --text:#f8fafc; --muted:#94a3b8; --accent:#6366f1; --emerald:#10b981; --amber:#f59e0b; --rose:#f43f5e; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 12px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+    .badge { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: rgba(99,102,241,.2); color: #a5b4fc; border: 1px solid rgba(99,102,241,.4); }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    button { background: #1e293b; color: var(--text); border: 1px solid #334155; padding: 7px 13px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; transition: .15s; }
+    button:hover { background: #334155; }
+    button.primary { background: var(--accent); border-color: var(--accent); }
+    button.primary:hover { background: #4f46e5; }
+    button.rec { background: #be123c; border-color: #e11d48; }
+    button.rec:hover { background: #9f1239; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .layout { display: grid; grid-template-columns: 290px 1fr; flex: 1; min-height: 0; }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+    aside { background: #090f1f; border-right: 1px solid var(--border); overflow-y: auto; max-height: calc(100vh - 58px); padding: 12px; }
+    .scene-btn { width: 100%; text-align: left; padding: 9px 10px; margin-bottom: 6px; border-radius: 8px; background: transparent; border: 1px solid transparent; display: block; }
+    .scene-btn:hover { background: #1e293b; }
+    .scene-btn.active { background: rgba(99,102,241,.18); border-color: rgba(99,102,241,.55); }
+    .scene-num { font-size: 10px; color: #818cf8; font-family: monospace; text-transform: uppercase; }
+    .scene-title { font-size: 12.5px; font-weight: 600; color: #fff; margin-top: 2px; }
+    .scene-tags { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+    main { padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; max-height: calc(100vh - 58px); }
+    .stage-wrap { position: relative; width: 100%; max-width: 1120px; margin: 0 auto; aspect-ratio: 16 / 9; background: #030712; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+    canvas { width: 100%; height: 100%; display: block; }
+    .progress-bar { width: 100%; max-width: 1120px; margin: 0 auto; height: 6px; background: #1e293b; border-radius: 99px; overflow: hidden; cursor: pointer; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, #6366f1, #22d3ee); width: 0%; transition: width .1s linear; }
+    .notes { width: 100%; max-width: 1120px; margin: 0 auto; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; }
+    @media (max-width: 820px) { .notes { grid-template-columns: 1fr; } }
+    .notes h3 { font-size: 13px; color: #a5b4fc; margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
+    .notes p { font-size: 13.5px; line-height: 1.55; color: #e2e8f0; }
+    .pill-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .pill { font-size: 11px; font-family: monospace; background: #1e293b; color: #cbd5e1; padding: 3px 8px; border-radius: 6px; border: 1px solid #334155; }
+    .status { font-size: 12px; color: #38bdf8; font-family: monospace; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill="#4f46e5"/><path d="M9 22V10L16 17L23 10V22" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="22" r="2.2" fill="#38bdf8"/></svg>
+      <span>NexusOS Client Demo Video</span>
+      <span class="badge">28 UI Components · 12 Engines · 53 APIs</span>
+    </div>
+    <div class="controls">
+      <button id="btnPrev">◀ Prev</button>
+      <button id="btnPlay" class="primary">▶ Play Demo</button>
+      <button id="btnNext">Next ▶</button>
+      <button id="btnVoice">🔊 Voiceover: ON</button>
+      <button id="btnExport" class="rec">⏺ Export .webm Video</button>
+      <span id="statusText" class="status">Ready · 14 Chapters</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="chapterList"></aside>
+    <main>
+      <div class="stage-wrap"><canvas id="stage" width="1280" height="720"></canvas></div>
+      <div class="progress-bar" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="notes">
+        <div>
+          <h3>Spoken Client Narration</h3>
+          <p id="narrationText"></p>
+        </div>
+        <div>
+          <h3>Covered Components &amp; Engines (Zero Omissions)</h3>
+          <div id="componentPills" class="pill-list"></div>
+          <h3 style="margin-top:12px;">Live App Demo Tip</h3>
+          <p id="demoTip" style="font-size:12.5px;color:#94a3b8;"></p>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script>
+    const SCENES = [
+      {
+        id: 1, duration: 9, visual: 'hero',
+        title: 'NexusOS Platform Entry & Onboarding',
+        subtitle: 'AI-Powered Business Digital Twin & Decision Intelligence',
+        components: ['App.tsx', 'ErrorBoundary.tsx', 'NexusLogo.tsx', 'AuthGate.tsx', 'OnboardingWizard.tsx'],
+        bullets: [
+          'Unified operating system connecting Finance, Inventory, Customers & Operations',
+          'Deterministic math engines paired with grounded Gemini AI specialists',
+          'Google/Firebase Auth (AuthGate) + 2-Step Industry OnboardingWizard (9 industries)',
+          'Top-level ErrorBoundary & 1-click Synthetic Demo Workspace seeding'
+        ],
+        narration: 'Welcome to NexusOS, an AI-powered Business Digital Twin and Decision Intelligence platform. Wrapped in an ErrorBoundary and secured by Firebase Google authentication in AuthGate, teams configure their industry, currency, and locations via OnboardingWizard or launch a populated synthetic demo workspace in one click.',
+        tip: 'Show AuthGate sign-in, OnboardingWizard industry presets, and Workspace Switcher -> Create Fresh Demo Workspace.'
+      },
+      {
+        id: 2, duration: 9, visual: 'chrome',
+        title: 'Unified Workspace Shell & Command Center',
+        subtitle: 'Shared Navigation, Search, Filters, Approvals & AI Drawer',
+        components: ['LayoutShell.tsx', 'GlobalSearchModal', 'NotificationsCenterDrawer', 'UnifiedAiDrawer', 'UserPreferencesModal'],
+        bullets: [
+          'Multi-tenant Workspace Switcher with role badge & Synthetic Demo banner',
+          'GlobalSearchModal (Ctrl/Cmd+K) searching across 10 entity & module types',
+          'NotificationsCenterDrawer: Approvals, Alerts & Reviews, and Event/Audit Feed',
+          'UnifiedAiDrawer slide-over copilot + Global Date/Region/Category Filters + Dark Mode'
+        ],
+        narration: 'Every screen shares LayoutShell and UnifiedCommandCenter. Switch isolated workspaces in the sidebar, filter globally by date, region, or category, press Command K for instant Global Search, act on Workflow Approvals and Risk Alerts in the Notifications drawer, adjust Operator Preferences, or open the context-aware AI Drawer from any module.',
+        tip: 'Press Ctrl+K to search "Nordic", open the Bell drawer to show all 3 tabs, and toggle Light/Dark mode.'
+      },
+      {
+        id: 3, duration: 9, visual: 'kpis',
+        title: 'Executive Overview & 12-Step Ecosystem Demo',
+        subtitle: 'Deterministic KPIs + Live Cross-Module Verification',
+        components: ['ExecutiveOverviewPage.tsx', 'EcosystemDemoModal.tsx', 'metricsEngine.ts', 'clientMetrics.ts', 'ecosystemDemoEngine.ts'],
+        bullets: [
+          'Real-time Revenue, Gross/Operating Profit, Cash, AR/AP, Inventory & Risk KPIs',
+          'Period-over-period comparisons (Today, 7d, 30d, 90d, 12m, Custom)',
+          'Transparent null-cash handling when explicit settlement flags are absent',
+          'EcosystemDemoModal executes all 12 connected cross-module steps in one run'
+        ],
+        narration: 'Executive Overview computes every KPI deterministically via metricsEngine and clientMetrics—never fabricating cash or margins. Click EcosystemDemoModal to run our 12-step end-to-end scenario, proving live propagation from inventory and supplier delays through risks, knowledge graph, AI agents, simulations, workflow approvals, and decision memory.',
+        tip: 'Launch EcosystemDemoModal and run the 12-step E2E scenario to generate correlated cross-module evidence.'
+      },
+      {
+        id: 4, duration: 8, visual: 'portfolio',
+        title: 'Multi-Company Portfolio Intelligence',
+        subtitle: 'Holding-Level Consolidation Without Currency Distortion',
+        components: ['PortfolioIntelligencePage.tsx', 'portfolioEngine.ts', 'portfolioAiService.ts', 'portfolioAuth.ts', 'portfolioService.ts'],
+        bullets: [
+          'Consolidates authorized subsidiary workspaces into one base currency',
+          'Documented FX translation rates + automatic exclusion of mismatched periods',
+          'Per-employee & margin normalization + cross-company anomaly insights',
+          'Double-locked Portfolio + Workspace RBAC + Portfolio Executive AI'
+        ],
+        narration: 'For multi-entity groups, Portfolio Intelligence consolidates authorized subsidiaries into a single base currency using documented FX rates. Incompatible reporting periods or missing FX rates are transparently excluded rather than corrupting totals, while portfolioEngine surfaces cross-company supplier, inventory, and margin patterns.',
+        tip: 'Show USD + EUR consolidation alongside the Excluded Workspaces banner for a Quarterly GBP subsidiary.'
+      },
+      {
+        id: 5, duration: 9, visual: 'ingestion',
+        title: 'Data Center, PDF Extraction & Data Connectors',
+        subtitle: 'Schema-Validated Ingestion + Encrypted Credential Vault',
+        components: ['DataCenterPage.tsx', 'importValidator.ts', 'DataConnectorPage.tsx', 'adapters.ts', 'normalizationEngine.ts', 'secretVault.ts', 'connectorAiService.ts'],
+        bullets: [
+          'CSV & Excel (.xlsx) import across 8 datasets with auto-mapping & dedup policy',
+          'AI PDF Invoice Extraction (%PDF- header verified + human review before save)',
+          'Atomic Batch Rollback reverses imports cleanly with full audit logging',
+          'REST API (SSRF & redirect blocked), HMAC-SHA256 Webhooks & AES-256-GCM Vault'
+        ],
+        narration: 'Data Center ingests CSV and Excel workbooks across all eight datasets with strict schema validation, duplicate prevention, atomic rollback, and AI PDF invoice extraction. Data Connectors add live REST APIs, HMAC-signed webhooks with replay deduplication, Google Sheets OAuth, SSRF hardening, and an AES-256-GCM server credential vault.',
+        tip: 'Show CSV auto-mapping & Import Rollback in Data Center, then open Data Connectors to show adapters & vault.'
+      },
+      {
+        id: 6, duration: 9, visual: 'hubs',
+        title: 'Four Domain Intelligence Hubs + Embedded Specialist AI',
+        subtitle: 'Finance, Inventory, Customer & Operations Intelligence',
+        components: ['FinanceIntelligencePage.tsx', 'InventoryIntelligencePage.tsx', 'CustomerIntelligencePage.tsx', 'OperationsIntelligencePage.tsx', 'InlineAgentPanel.tsx'],
+        bullets: [
+          'Finance: P&L, cash inflows/outflows, expense share & overdue AR/AP aging',
+          'Inventory: Stock vs reorder thresholds, valuation, aging SKUs & supplier SLAs',
+          'Customers: Segments, regions, repeat purchase rate, sentiment & churn risk',
+          'Operations: Cycle times, failures, blocked bottlenecks + InlineAgentPanel on every hub'
+        ],
+        narration: 'Four dedicated domain hubs deliver deep operational clarity. Finance tracks P&L, cash flow, and overdue invoices; Inventory monitors reorder thresholds, slow-moving stock, and supplier reliability; Customers highlights repeat rates and churn risk; and Operations exposes blocked processes—each paired with InlineAgentPanel for instant AI deep dives.',
+        tip: 'Walk through Finance -> Inventory -> Customers -> Operations and expand InlineAgentPanel on any hub.'
+      },
+      {
+        id: 7, duration: 9, visual: 'graph',
+        title: 'Business Digital Twin & Knowledge Graph',
+        subtitle: 'Causal Dependency Mapping + Evidence-Backed Semantic Memory',
+        components: ['BusinessDigitalTwinPage.tsx', 'digitalTwinEngine.ts', 'KnowledgeGraphPage.tsx', 'knowledgeGraphEngine.ts', 'knowledgeAiService.ts'],
+        bullets: [
+          'Digital Twin links Suppliers -> POs -> Inventory -> Products -> Sales -> Customers',
+          'Strict separation: structural records vs non-causal correlation hypotheses',
+          'Multi-hop Impact Blast Radius + Temporal period-over-period diff timeline',
+          'Knowledge Graph: Document Extraction, Fuzzy Entity Merge & Contradiction Resolution'
+        ],
+        narration: 'The Business Digital Twin models your entire business as an interactive dependency graph, separating proven structural links from correlations and calculating multi-hop revenue blast radius. Alongside it, the Knowledge Graph builds persistent semantic memory—extracting facts from documents safely, merging duplicates, and resolving temporal contradictions without deleting history.',
+        tip: 'Click a delayed supplier in Digital Twin to trace blast radius, then open Knowledge Graph Entity Resolution.'
+      },
+      {
+        id: 8, duration: 9, visual: 'risk',
+        title: 'Predictive Risk Engine',
+        subtitle: 'Statistical Anomaly Detection + Transparent 0–100 Scoring',
+        components: ['RiskIntelligencePage.tsx', 'riskEngine.ts', 'riskAiService.ts'],
+        bullets: [
+          'Statistical primitives: Z-Score, IQR Tukey Fences, EWMA & OLS Trend Slopes',
+          'Transparent 0–100 heuristic score (Impact 40%, Likelihood 30%, Evidence 20%, DQ 10%)',
+          '5-domain forward Risk Predictions with explicit insufficient-data guardrails',
+          'Gemini Risk Investigator + 1-click handoff into Business Decision Memory'
+        ],
+        narration: 'Predictive Risk Intelligence uses Z-scores, IQR outlier fences, EWMA shifts, OLS slopes, and configurable business rules to score financial, inventory, customer, and operational risks from zero to one hundred with full math transparency. Click Investigate for AI root-cause analysis or escalate directly into Decision Memory.',
+        tip: 'Click Evaluate Risks, expand the transparent score breakdown, and click Record Decision on a top alert.'
+      },
+      {
+        id: 9, duration: 9, visual: 'sim',
+        title: 'Deterministic Scenario Simulator & Forecasting',
+        subtitle: '15 What-If Levers + Statistical Baseline Projections',
+        components: ['ScenarioSimulatorPage.tsx', 'simulationEngine.ts', 'forecastEngine.ts'],
+        bullets: [
+          '15 validated levers: Price, Volume, Elasticity, Unit Cost, OpEx, Payroll, Expansion',
+          'Side-by-side Baseline vs Projected P&L, Working Capital, Cash & Stockout Count',
+          '5-case Volume Sensitivity table + Ranked Largest Variable Drivers',
+          'Statistical Forecasting: Moving Average, OLS Trend & 12-Month Seasonal with 80% bands'
+        ],
+        narration: 'Scenario Simulator lets executives test 15 deterministic business levers—including price, demand elasticity, unit costs, payroll, marketing, expansion, and supplier lead times—with strict numeric bounds, sensitivity tables, and explicit missing-assumption warnings. Statistical forecasting projects revenue, expenses, demand, and cash with honest confidence bands.',
+        tip: 'Adjust Price +8%, Elasticity -0.5, and Lead Time +10d to compare Baseline vs Projected & Sensitivity rows.'
+      },
+      {
+        id: 10, duration: 9, visual: 'workflow',
+        title: 'Autonomous Workflow Builder & Human Approval Gates',
+        subtitle: 'Visual DAG Automation With Mandatory Safety Guardrails',
+        components: ['WorkflowBuilderPage.tsx', 'workflowEngine.ts', 'workflowAiService.ts'],
+        bullets: [
+          'Visual DAG canvas with 8 node types + Natural-Language AI Workflow Generator',
+          'Strict validator blocks cycles & unapproved sensitive actions (POs, payments)',
+          'Dry-Run Simulator (zero side effects) + Live Execution pausing at WAITING_APPROVAL',
+          'Idempotency keys prevent duplicate runs + instant Pause/Kill Switch'
+        ],
+        narration: 'Workflow Builder turns operational policies into safe, versioned automations. Generate flows from plain English or edit nodes visually. The engine rejects cycles and forces an upstream human approval gate before any sensitive action like creating a Purchase Order. Dry-run first, pause at live approval gates, prevent duplicates with idempotency keys, and stop instantly via the kill switch.',
+        tip: 'Load a starter template, run Dry-Run (0 side effects), then Run Live -> show WAITING_APPROVAL -> Approve.'
+      },
+      {
+        id: 11, duration: 9, visual: 'agents',
+        title: 'AI Agent Command Center & Executive Voice Copilot',
+        subtitle: '5 Specialized Gemini Agents + Hands-Free Voice Intelligence',
+        components: ['AiCommandCenterPage.tsx', 'agentOrchestrator.ts', 'businessTools.ts', 'VoiceAssistantPage.tsx', 'voiceAssistantService.ts', 'speechServices.ts'],
+        bullets: [
+          '5 Specialists (Finance, Inventory, Customer, Operations, Executive) on 14 read-only tools',
+          'Strict separation of observed facts, hypotheses & human-approved recommendations',
+          'Voice Assistant: Web Speech + Gemini Transcription + Gemini TTS audio reply',
+          'Multi-turn pronoun memory, inline charts, Concise/Detailed mode & approval cards'
+        ],
+        narration: 'The AI Agent Command Center coordinates five specialized Gemini agents grounded strictly in 14 read-only backend tools—never inventing numbers and always requiring human approval before saving tasks. The Executive Voice Assistant adds hands-free voice queries, Gemini transcription and speech synthesis, multi-turn context resolution, inline visual charts, and approval-gated voice actions.',
+        tip: 'Run the Executive Agent on top risks, then switch to Voice Assistant to ask a spoken follow-up question.'
+      },
+      {
+        id: 12, duration: 9, visual: 'decision',
+        title: 'Business Decision Memory & Institutional Learning',
+        subtitle: 'Track Whether Strategic Decisions Actually Paid Off',
+        components: ['DecisionMemoryPage.tsx', 'decisionMemoryEngine.ts', 'decisionAiService.ts', 'decisionService.ts'],
+        bullets: [
+          'Auto-captures immutable Baseline Financial Snapshots at decision creation',
+          'Logs Assumptions, Rejected Alternatives & linked Risks/Scenarios/Entities',
+          'Measures Expected vs Actual Outcomes (positive, cost & negative targets)',
+          'Follow-Up Reminders + Automated Lesson Extraction + KG Sync + Decision Advisor AI'
+        ],
+        narration: 'Decision Memory closes the executive loop. Whenever leadership approves a strategic move, NexusOS locks an immutable baseline snapshot, tracks assumptions and rejected alternatives, schedules follow-up reviews, compares expected versus actual KPIs, extracts recurring organizational lessons with confounding caveats, and syncs every decision into the Knowledge Graph.',
+        tip: 'Inspect a recorded decision, expand its immutable baseline snapshot, Outcome variance, and Extracted Lessons.'
+      },
+      {
+        id: 13, duration: 9, visual: 'governance',
+        title: 'Insights, Reports, Audit Center & Workspace Settings',
+        subtitle: 'Executive Exports, Event Bus Timeline & 5-Tier RBAC',
+        components: ['InsightsPage.tsx', 'ReportsPage.tsx', 'AuditCenterPage.tsx', 'WorkspaceSettingsPage.tsx', 'eventBusEngine.ts'],
+        bullets: [
+          'InsightsPage: Triage workspace insights & agent proposals linked to Knowledge Graph',
+          'ReportsPage: 8 management reports exported to formula-safe CSV & jsPDF PDF',
+          'AuditCenterPage: Append-only immutable auditLogs + 9-type Business Event Bus timeline',
+          'WorkspaceSettingsPage: Profile config, invites & RBAC (OWNER/ADMIN/ANALYST/OPS/VIEWER)'
+        ],
+        narration: 'Operational governance is built in end to end. InsightsPage triages prioritized alerts; ReportsPage exports eight management reports to formula-injection-safe CSV and PDF; AuditCenterPage surfaces immutable audit trails alongside the unified Business Event Bus; and WorkspaceSettingsPage manages business profiles, team invitations, and five-tier role permissions.',
+        tip: 'Export a PDF & CSV in Reports, show the immutable Audit & Event Bus log, and show RBAC roles in Settings.'
+      },
+      {
+        id: 14, duration: 9, visual: 'security',
+        title: 'Enterprise Security, QA Verification & Closing Summary',
+        subtitle: 'Zero-Trust Isolation · Verified Across 14 Automated Test Suites',
+        components: ['firestore.rules', 'server/middleware/auth.ts', 'server.ts (53 APIs)', 'tests/* (14 Suites / 24 Tests)'],
+        bullets: [
+          'Server-side Firebase ID token + Firestore membership verification on all 50 protected APIs',
+          'Strict Firestore schema & immutable audit rules + AES-256-GCM Secret Vault + SSRF defense',
+          '14 automated QA suites passing (metrics, sim, forecast, workflows, risks, KG, E2E, HTTP)',
+          'NexusOS: Data -> Analytics -> Twin & KG -> Risks & Sim -> Agents -> Workflows -> Memory'
+        ],
+        narration: 'Under the hood, NexusOS enforces zero-trust workspace isolation across Firestore security rules and 53 server endpoints, protected by per-user rate limiting, SSRF blocking, HMAC webhook verification, and an automated 14-suite QA test harness. NexusOS turns fragmented company records into one intelligent, auditable decision operating system.',
+        tip: 'Close on the Executive Overview or Architecture slide and invite client questions on their first workspace use case.'
+      }
+    ];
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+    const chapterList = document.getElementById('chapterList');
+    const narrationText = document.getElementById('narrationText');
+    const componentPills = document.getElementById('componentPills');
+    const demoTip = document.getElementById('demoTip');
+    const progressFill = document.getElementById('progressFill');
+    const statusText = document.getElementById('statusText');
+    const btnPlay = document.getElementById('btnPlay');
+    const btnVoice = document.getElementById('btnVoice');
+    const btnExport = document.getElementById('btnExport');
+
+    let idx = 0, playing = false, voiceOn = true, elapsed = 0, lastTs = 0, recording = false;
+    let mediaRecorder = null, recChunks = [];
+    const totalDuration = SCENES.reduce((a, s) => a + s.duration, 0);
+
+    function renderSidebar() {
+      chapterList.innerHTML = '';
+      SCENES.forEach((s, i) => {
+        const b = document.createElement('button');
+        b.className = 'scene-btn' + (i === idx ? ' active' : '');
+        b.innerHTML = `<div class="scene-num">Chapter ${String(s.id).padStart(2,'0')} · ${s.duration}s</div><div class="scene-title">${s.title}</div><div class="scene-tags">${s.components.slice(0,3).join(' · ')}</div>`;
+        b.onclick = () => selectScene(i, playing);
+        chapterList.appendChild(b);
+      });
+    }
+
+    function speakScene(scene) {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      if (!voiceOn) return;
+      const u = new SpeechSynthesisUtterance(scene.narration);
+      u.rate = 1.04;
+      window.speechSynthesis.speak(u);
+    }
+
+    function selectScene(newIdx, shouldSpeak = false) {
+      idx = (newIdx + SCENES.length) % SCENES.length;
+      elapsed = 0;
+      const s = SCENES[idx];
+      narrationText.textContent = s.narration;
+      demoTip.textContent = s.tip;
+      componentPills.innerHTML = s.components.map(c => `<span class="pill">${c}</span>`).join('');
+      renderSidebar();
+      if (shouldSpeak) speakScene(s);
+    }
+
+    function wrapText(text, x, y, maxW, lineH, maxLines = 4) {
+      const words = text.split(' ');
+      let line = '', lines = 0;
+      for (const w of words) {
+        const test = line ? line + ' ' + w : w;
+        if (ctx.measureText(test).width > maxW && line) {
+          ctx.fillText(line, x, y + lines * lineH);
+          line = w; lines++;
+          if (lines >= maxLines - 1) break;
+        } else line = test;
+      }
+      if (line) ctx.fillText(line, x, y + lines * lineH);
+    }
+
+    function drawVisual(kind, t) {
+      const vx = 760, vy = 150, vw = 460, vh = 360;
+      ctx.fillStyle = 'rgba(15,23,42,0.92)';
+      ctx.strokeStyle = 'rgba(99,102,241,0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(vx, vy, vw, vh, 16); ctx.fill(); ctx.stroke();
+
+      if (kind === 'graph' || kind === 'workflow' || kind === 'agents') {
+        const nodes = kind === 'workflow'
+          ? [['Trigger', 85, 180, '#38bdf8'], ['Validate', 190, 120, '#818cf8'], ['Approval', 295, 180, '#f59e0b'], ['PO Action', 395, 130, '#10b981'], ['Audit Log', 395, 240, '#a78bfa']]
+          : [['Supplier', 85, 110, '#f43f5e'], ['PO Delay', 210, 95, '#f59e0b'], ['Inventory', 210, 210, '#38bdf8'], ['Product', 345, 130, '#818cf8'], ['Customer', 380, 260, '#10b981']];
+        ctx.strokeStyle = 'rgba(148,163,184,0.5)'; ctx.lineWidth = 2;
+        for (let i = 0; i < nodes.length - 1; i++) {
+          ctx.beginPath(); ctx.moveTo(vx + nodes[i][1], vy + nodes[i][2]);
+          ctx.lineTo(vx + nodes[i+1][1], vy + nodes[i+1][2]); ctx.stroke();
+        }
+        const pulse = (t * 0.9) % 1;
+        const pIdx = Math.min(nodes.length - 2, Math.floor(pulse * (nodes.length - 1)));
+        const px = vx + nodes[pIdx][1] + (nodes[pIdx+1][1] - nodes[pIdx][1]) * ((pulse * (nodes.length - 1)) % 1);
+        const py = vy + nodes[pIdx][2] + (nodes[pIdx+1][2] - nodes[pIdx][2]) * ((pulse * (nodes.length - 1)) % 1);
+        ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill();
+        nodes.forEach(([lbl, nx, ny, col]) => {
+          ctx.fillStyle = col; ctx.beginPath(); ctx.arc(vx + nx, vy + ny, 24, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center';
+          ctx.fillText(lbl, vx + nx, vy + ny + 4);
+        });
+        ctx.textAlign = 'left';
+      } else {
+        const bars = [0.62, 0.78, 0.71, 0.89, 0.94, 0.82];
+        const colors = ['#6366f1', '#38bdf8', '#10b981', '#818cf8', '#22d3ee', '#f59e0b'];
+        ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 12px monospace';
+        ctx.fillText('LIVE DETERMINISTIC TELEMETRY · WORKSPACE ISOLATED', vx + 22, vy + 34);
+        bars.forEach((h, i) => {
+          const anim = Math.min(1, t * 1.4 - i * 0.08);
+          const bh = Math.max(8, h * 210 * Math.max(0, anim));
+          const bx = vx + 36 + i * 66, by = vy + 295 - bh;
+          ctx.fillStyle = colors[i];
+          ctx.beginPath(); ctx.roundRect(bx, by, 42, bh, 6); ctx.fill();
+          ctx.fillStyle = '#cbd5e1'; ctx.font = '11px monospace';
+          ctx.fillText(`M${i+1}`, bx + 11, vy + 320);
+        });
+        ctx.fillStyle = '#10b981'; ctx.font = 'bold 13px monospace';
+        ctx.fillText('✓ ZERO HALLUCINATED MATH · RBAC ENFORCED', vx + 22, vy + 344);
+      }
+    }
+    function drawFrame(now) {
+      if (!lastTs) lastTs = now;
+      const dt = Math.min(0.1, (now - lastTs) / 1000);
+      lastTs = now;
+      const s = SCENES[idx];
+      if (playing) {
+        elapsed += dt;
+        if (elapsed >= s.duration) {
+          if (idx < SCENES.length - 1) { selectScene(idx + 1, !recording); }
+          else {
+            playing = false; btnPlay.textContent = '▶ Replay Demo';
+            if (recording && mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
+          }
+        }
+      }
+
+      const g = ctx.createLinearGradient(0, 0, 1280, 720);
+      g.addColorStop(0, '#020617'); g.addColorStop(1, '#0f172a');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 1280, 720);
+
+      ctx.strokeStyle = 'rgba(148,163,184,0.06)'; ctx.lineWidth = 1;
+      for (let x = 0; x < 1280; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 720); ctx.stroke(); }
+      for (let y = 0; y < 720; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1280, y); ctx.stroke(); }
+
+      ctx.fillStyle = '#4f46e5'; ctx.beginPath(); ctx.roundRect(56, 38, 34, 34, 8); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 20px system-ui'; ctx.fillText('N', 66, 62);
+      ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 20px system-ui'; ctx.fillText('NexusOS', 102, 62);
+      ctx.fillStyle = '#818cf8'; ctx.font = 'bold 13px monospace';
+      ctx.fillText(`CHAPTER ${String(s.id).padStart(2,'0')} / ${SCENES.length}  ·  COMPLETE CLIENT WALKTHROUGH`, 220, 60);
+
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 34px system-ui';
+      wrapText(s.title, 56, 132, 675, 42, 2);
+      ctx.fillStyle = '#38bdf8'; ctx.font = '600 18px system-ui';
+      ctx.fillText(s.subtitle, 56, 204);
+
+      s.bullets.forEach((b, i) => {
+        const alpha = Math.min(1, Math.max(0.25, elapsed * 1.6 - i * 0.25));
+        ctx.fillStyle = `rgba(99,102,241,${alpha})`;
+        ctx.beginPath(); ctx.arc(66, 254 + i * 56, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(226,232,240,${alpha})`;
+        ctx.font = '16px system-ui';
+        wrapText(b, 86, 260 + i * 56, 645, 22, 2);
+      });
+
+      ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 11px monospace';
+      wrapText('ACTIVE COMPONENTS: ' + s.components.join('  •  '), 56, 512, 680, 18, 2);
+
+      drawVisual(s.visual, elapsed);
+
+      ctx.fillStyle = 'rgba(2,6,23,0.88)';
+      ctx.beginPath(); ctx.roundRect(40, 566, 1200, 114, 12); ctx.fill();
+      ctx.strokeStyle = 'rgba(99,102,241,0.35)'; ctx.stroke();
+      ctx.fillStyle = '#f8fafc'; ctx.font = '18px system-ui';
+      wrapText(s.narration, 66, 602, 1148, 28, 3);
+
+      const doneBefore = SCENES.slice(0, idx).reduce((a, x) => a + x.duration, 0);
+      const pct = Math.min(100, ((doneBefore + elapsed) / totalDuration) * 100);
+      progressFill.style.width = pct.toFixed(2) + '%';
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(0, 712, 1280, 8);
+      ctx.fillStyle = '#6366f1'; ctx.fillRect(0, 712, 12.8 * pct, 8);
+
+      requestAnimationFrame(drawFrame);
+    }
+
+    btnPlay.onclick = () => {
+      playing = !playing;
+      btnPlay.textContent = playing ? '⏸ Pause' : '▶ Play Demo';
+      if (playing) speakScene(SCENES[idx]);
+      else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    };
+    document.getElementById('btnPrev').onclick = () => selectScene(idx - 1, playing);
+    document.getElementById('btnNext').onclick = () => selectScene(idx + 1, playing);
+    btnVoice.onclick = () => {
+      voiceOn = !voiceOn;
+      btnVoice.textContent = voiceOn ? '🔊 Voiceover: ON' : '🔇 Voiceover: OFF';
+      if (!voiceOn && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    };
+    document.getElementById('progressBar').onclick = (e) => {
+      const ratio = e.offsetX / e.currentTarget.clientWidth;
+      let target = ratio * totalDuration, acc = 0;
+      for (let i = 0; i < SCENES.length; i++) {
+        if (target <= acc + SCENES[i].duration || i === SCENES.length - 1) {
+          selectScene(i, playing); elapsed = Math.max(0, target - acc); break;
+        }
+        acc += SCENES[i].duration;
+      }
+    };
+    btnExport.onclick = () => {
+      if (!('MediaRecorder' in window)) { alert('Use Chrome or Edge to export .webm video.'); return; }
+      recChunks = [];
+      const stream = canvas.captureStream(30);
+      mediaRecorder = new MediaRecorder(stream, {
+        mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm'
+      });
+      mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recChunks.push(e.data); };
+      mediaRecorder.onstop = () => {
+        recording = false; btnExport.disabled = false;
+        const blob = new Blob(recChunks, { type: 'video/webm' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+        a.download = 'NexusOS-Complete-Client-Demo.webm'; a.click();
+        statusText.textContent = 'Exported NexusOS-Complete-Client-Demo.webm!';
+      };
+      recording = true; btnExport.disabled = true; voiceOn = false;
+      btnVoice.textContent = '🔇 Voiceover: OFF';
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      selectScene(0, false); playing = true; btnPlay.textContent = '⏸ Recording...';
+      statusText.textContent = 'Recording all 14 chapters (~2 min)...';
+      mediaRecorder.start();
+    };
+
+    selectScene(0, false);
+    requestAnimationFrame(drawFrame);
+  </script>
+</body>
+</html>

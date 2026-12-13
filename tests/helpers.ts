@@ -1,0 +1,72 @@
+import { buildDemoSeedPayload } from '../src/lib/demoSeed.ts';
+import type { WorkspaceDataset } from '../src/types/nexus.ts';
+
+export function makeEmptyDataset(): WorkspaceDataset {
+  return {
+    profile: null,
+    products: [],
+    customers: [],
+    suppliers: [],
+    sales: [],
+    expenses: [],
+    invoices: [],
+    inventory: [],
+    inventoryMovements: [],
+    purchaseOrders: [],
+    operationsTasks: [],
+    imports: [],
+    scenarios: [],
+    forecasts: [],
+    insights: [],
+    agentRuns: [],
+    recommendations: [],
+    auditLogs: [],
+    businessRelationships: [],
+    workflowDefinitions: [],
+    workflowVersions: [],
+    workflowTriggers: [],
+    workflowExecutions: [],
+    workflowExecutionSteps: [],
+    workflowApprovals: [],
+    workflowSuggestions: [],
+    workflowTemplates: [],
+    riskAssessments: [],
+    riskEvents: [],
+    riskModels: [],
+    riskRules: [],
+    riskAlerts: [],
+    riskInvestigations: [],
+    riskMitigationPlans: [],
+    riskHistory: [],
+    knowledgeEntities: [],
+    knowledgeRelationships: [],
+    knowledgeEvidence: [],
+    knowledgeDocuments: [],
+    knowledgeFacts: [],
+    knowledgeHistory: [],
+    entityResolutionCandidates: [],
+    voiceSessions: [],
+    connectors: [],
+    connectorMappings: [],
+    connectorSyncRuns: [],
+    connectorWebhookEvents: [],
+    businessDecisions: [],
+    decisionEvidence: [],
+    decisionAssumptions: [],
+    decisionAlternatives: [],
+    decisionSnapshots: [],
+    decisionOutcomeMetrics: [],
+    decisionReviews: [],
+    decisionLessons: [],
+    decisionHistory: [],
+    businessEvents: [],
+  };
+}
+
+export function makeDemoDataset(workspaceId = 'ws_qa_1', uid = 'uid_qa_owner'): WorkspaceDataset {
+  const seed = buildDemoSeedPayload(workspaceId, uid);
+  return {
+    ...makeEmptyDataset(),
+    ...seed,
+  };
+}

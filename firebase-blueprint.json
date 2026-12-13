@@ -1,0 +1,1961 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account metadata isolated per user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "activeWorkspaceId": { "type": "string", "maxLength": 128 },
+        "preferences": {
+          "type": "object",
+          "properties": {
+            "defaultDatePreset": { "type": "string", "enum": ["today", "7d", "30d", "90d", "12m", "custom"] },
+            "darkMode": { "type": "boolean" },
+            "compactDensity": { "type": "boolean" },
+            "criticalRiskAlertsOnly": { "type": "boolean" }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Isolated business workspace container with member UID allowlist.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorizedUids": { "type": "array", "description": "Bounded list (max 25) of authorized member UIDs for secure list queries." },
+        "isDemo": { "type": "boolean" },
+        "onboardingCompleted": { "type": "boolean" },
+        "industry": { "type": "string", "maxLength": 64 },
+        "currency": { "type": "string", "maxLength": 12 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "authorizedUids", "isDemo", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Role assignment for a user inside a workspace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "email": { "type": "string", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["ADMIN", "OWNER", "ANALYST", "OPERATIONS_MANAGER", "VIEWER"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "REVOKED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "workspaceId", "ownerId", "authorizedUids", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "WorkspaceInvite": {
+      "title": "WorkspaceInvite",
+      "description": "Pending or accepted invitation to join a workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "email": { "type": "string", "maxLength": 256 },
+        "role": { "type": "string", "enum": ["ADMIN", "OWNER", "ANALYST", "OPERATIONS_MANAGER", "VIEWER"] },
+        "invitedBy": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "email", "role", "invitedBy", "status", "createdAt", "updatedAt"]
+    },
+    "BusinessProfile": {
+      "title": "BusinessProfile",
+      "description": "Onboarding business profile configuring industry KPIs and currency.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "industry": { "type": "string", "enum": ["Retail", "E-commerce", "Manufacturing", "Healthcare", "Logistics", "Professional services", "Wholesale", "Hospitality", "Other"] },
+        "businessType": { "type": "string", "maxLength": 80 },
+        "country": { "type": "string", "maxLength": 80 },
+        "currency": { "type": "string", "maxLength": 12 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "employeeCount": { "type": "number" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "mainProductsOrServices": { "type": "string", "maxLength": 1000 },
+        "operationalLocations": { "type": "array" },
+        "reportingPeriod": { "type": "string", "enum": ["Monthly", "Quarterly", "Annual"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "businessName", "industry", "currency", "reportingPeriod", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product or service SKU.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "sku": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 100 },
+        "unitPrice": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "importId": { "type": "string", "maxLength": 128 },
+        "sourceSystemId": { "type": "string", "maxLength": 160 },
+        "sourceConnectorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "sku", "name", "unitPrice", "unitCost", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer profile and segment tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "name": { "type": "string", "maxLength": 200 },
+        "email": { "type": "string", "maxLength": 256 },
+        "segment": { "type": "string", "maxLength": 80 },
+        "region": { "type": "string", "maxLength": 100 },
+        "feedbackSentiment": { "type": "string", "maxLength": 32 },
+        "feedbackNote": { "type": "string", "maxLength": 1000 },
+        "importId": { "type": "string", "maxLength": 128 },
+        "sourceSystemId": { "type": "string", "maxLength": 160 },
+        "sourceConnectorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "name", "segment", "region", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Vendor/supplier lead time and reliability record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "name": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 100 },
+        "avgLeadTimeDays": { "type": "number" },
+        "onTimeRate": { "type": "number" },
+        "missedDeliveries": { "type": "number" },
+        "region": { "type": "string", "maxLength": 100 },
+        "importId": { "type": "string", "maxLength": 128 },
+        "sourceSystemId": { "type": "string", "maxLength": 160 },
+        "sourceConnectorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "name", "avgLeadTimeDays", "onTimeRate", "createdAt", "updatedAt"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Recognized sales transaction with discount, return, COGS, and region.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "date": { "type": "string", "maxLength": 32 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 200 },
+        "region": { "type": "string", "maxLength": 100 },
+        "quantity": { "type": "number" },
+        "grossAmount": { "type": "number" },
+        "discount": { "type": "number" },
+        "returns": { "type": "number" },
+        "netRevenue": { "type": "number" },
+        "cogs": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["PAID", "PENDING", "PARTIAL"] },
+        "importId": { "type": "string", "maxLength": 128 },
+        "sourceSystemId": { "type": "string", "maxLength": 160 },
+        "sourceConnectorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "date", "productName", "quantity", "netRevenue", "cogs", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operating or capital expense transaction.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "date": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "maxLength": 100 },
+        "vendor": { "type": "string", "maxLength": 200 },
+        "amount": { "type": "number" },
+        "isCashPaid": { "type": "boolean" },
+        "location": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "importId": { "type": "string", "maxLength": 128 },
+        "sourceSystemId": { "type": "string", "maxLength": 160 },
+        "sourceConnectorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "date", "category", "amount", "isCashPaid", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Receivable or payable invoice record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "type": { "type": "string", "enum": ["RECEIVABLE", "PAYABLE"] },
+        "counterparty": { "type": "string", "maxLength": 200 },
+        "issueDate": { "type": "string", "maxLength": 32 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "amount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["PAID", "OPEN", "OVERDUE", "PARTIAL"] },
+        "importId": { "type": "string", "maxLength": 128 },
+        "sourceSystemId": { "type": "string", "maxLength": 160 },
+        "sourceConnectorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "invoiceNumber", "type", "counterparty", "dueDate", "amount", "paidAmount", "status", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Warehouse stock level and reorder threshold per product.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "productId": { "type": "string", "maxLength": 128 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "warehouse": { "type": "string", "maxLength": 100 },
+        "quantityOnHand": { "type": "number" },
+        "reorderThreshold": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "daysInStock": { "type": "number" },
+        "importId": { "type": "string", "maxLength": 128 },
+        "sourceSystemId": { "type": "string", "maxLength": 160 },
+        "sourceConnectorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "sku", "productName", "warehouse", "quantityOnHand", "reorderThreshold", "unitCost", "createdAt", "updatedAt"]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Stock inbound, outbound, or adjustment event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "productId": { "type": "string", "maxLength": 128 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["INBOUND", "OUTBOUND", "ADJUSTMENT"] },
+        "quantity": { "type": "number" },
+        "warehouse": { "type": "string", "maxLength": 100 },
+        "reference": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "sku", "date", "type", "quantity", "createdAt", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Supplier purchase order with expected and actual delivery dates.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "poNumber": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 200 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "quantity": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "orderDate": { "type": "string", "maxLength": 32 },
+        "expectedDate": { "type": "string", "maxLength": 32 },
+        "receivedDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["ORDERED", "IN_TRANSIT", "RECEIVED", "DELAYED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "poNumber", "supplierName", "sku", "quantity", "totalCost", "status", "createdAt", "updatedAt"]
+    },
+    "OperationsTask": {
+      "title": "OperationsTask",
+      "description": "Operational workflow task or business process step.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "processName": { "type": "string", "maxLength": 160 },
+        "department": { "type": "string", "maxLength": 80 },
+        "assignee": { "type": "string", "maxLength": 120 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "cycleTimeHours": { "type": "number" },
+        "costImpact": { "type": "number" },
+        "failureCount": { "type": "number" },
+        "isRepetitive": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ON_TRACK", "DELAYED", "BLOCKED", "COMPLETED"] },
+        "sourceSystemId": { "type": "string", "maxLength": 160 },
+        "sourceConnectorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "processName", "department", "status", "createdAt", "updatedAt"]
+    },
+    "DataImport": {
+      "title": "DataImport",
+      "description": "Import batch log with validation report and rollback tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "fileName": { "type": "string", "maxLength": 260 },
+        "fileType": { "type": "string", "maxLength": 32 },
+        "targetDataset": { "type": "string", "maxLength": 64 },
+        "totalRows": { "type": "number" },
+        "importedRows": { "type": "number" },
+        "duplicateRows": { "type": "number" },
+        "failedRows": { "type": "number" },
+        "validationSummary": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["COMPLETED", "ROLLED_BACK", "FAILED"] },
+        "importedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "fileName", "targetDataset", "totalRows", "importedRows", "status", "importedBy", "createdAt", "updatedAt"]
+    },
+    "Scenario": {
+      "title": "Scenario",
+      "description": "Deterministic what-if business scenario simulation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "name": { "type": "string", "maxLength": 160 },
+        "parameters": { "type": "object" },
+        "baseline": { "type": "object" },
+        "projected": { "type": "object" },
+        "assumptions": { "type": "array" },
+        "limitations": { "type": "array" },
+        "aiExplanation": { "type": "string", "maxLength": 4000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "name", "parameters", "baseline", "projected", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Forecast": {
+      "title": "Forecast",
+      "description": "Statistical baseline forecast with uncertainty intervals.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "metric": { "type": "string", "maxLength": 64 },
+        "method": { "type": "string", "maxLength": 120 },
+        "horizonMonths": { "type": "number" },
+        "dataPointsCount": { "type": "number" },
+        "series": { "type": "array" },
+        "limitations": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "metric", "method", "horizonMonths", "dataPointsCount", "createdAt", "updatedAt"]
+    },
+    "Insight": {
+      "title": "Insight",
+      "description": "Evidence-backed operational or financial insight.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "evidence": { "type": "string", "maxLength": 2000 },
+        "sourcePeriod": { "type": "string", "maxLength": 64 },
+        "affectedMetric": { "type": "string", "maxLength": 80 },
+        "severity": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "suggestedAction": { "type": "string", "maxLength": 1000 },
+        "reviewed": { "type": "boolean" },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "title", "description", "evidence", "severity", "reviewed", "resolved", "createdAt", "updatedAt"]
+    },
+    "AgentRun": {
+      "title": "AgentRun",
+      "description": "Specialized Gemini AI agent execution trace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "agentType": { "type": "string", "enum": ["FINANCE", "INVENTORY", "CUSTOMER", "OPERATIONS", "EXECUTIVE"] },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "task": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["COMPLETED", "FAILED"] },
+        "durationMs": { "type": "number" },
+        "invokedTools": { "type": "array" },
+        "toolCallTrace": { "type": "array" },
+        "delegatedSubRuns": { "type": "array" },
+        "summary": { "type": "string", "maxLength": 5000 },
+        "observedFacts": { "type": "array" },
+        "correlations": { "type": "array" },
+        "hypotheses": { "type": "array" },
+        "confirmedCauses": { "type": "array" },
+        "findings": { "type": "array" },
+        "confidenceNote": { "type": "string", "maxLength": 1000 },
+        "errorMessage": { "type": "string", "maxLength": 1500 },
+        "triggeredBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "agentType", "task", "status", "summary", "triggeredBy", "createdAt", "updatedAt"]
+    },
+    "Recommendation": {
+      "title": "Recommendation",
+      "description": "Human-in-the-loop proposed workflow recommendation awaiting approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "agentType": { "type": "string", "enum": ["FINANCE", "INVENTORY", "CUSTOMER", "OPERATIONS", "EXECUTIVE"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "rationale": { "type": "string", "maxLength": 2000 },
+        "evidence": { "type": "string", "maxLength": 1000 },
+        "proposedAction": { "type": "string", "maxLength": 1000 },
+        "actionDomain": { "type": "string", "maxLength": 64 },
+        "executionNote": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "decidedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "agentType", "title", "rationale", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail entry for user, import, simulation, and agent events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 256 },
+        "actionType": { "type": "string", "maxLength": 80 },
+        "targetEntity": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "metadata": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "actorUid", "actionType", "summary", "createdAt"]
+    },
+    "BusinessRelationship": {
+      "title": "BusinessRelationship",
+      "description": "Evidence-based edge in the Business Digital Twin dependency graph.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "sourceType": { "type": "string", "maxLength": 64 },
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "sourceLabel": { "type": "string", "maxLength": 160 },
+        "targetType": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 160 },
+        "relationshipType": { "type": "string", "maxLength": 80 },
+        "evidence": { "type": "string", "maxLength": 1000 },
+        "strength": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "sourceType", "sourceLabel", "targetType", "targetLabel", "relationshipType", "evidence", "createdAt", "updatedAt"]
+    },
+    "WorkflowDefinition": {
+      "title": "WorkflowDefinition",
+      "description": "Structured autonomous workflow definition with visual nodes, edges, status, and kill switch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "name": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["DRAFT", "PUBLISHED", "PAUSED", "DISABLED"] },
+        "version": { "type": "number" },
+        "killSwitchActive": { "type": "boolean" },
+        "triggerType": { "type": "string", "maxLength": 64 },
+        "nodes": { "type": "array" },
+        "edges": { "type": "array" },
+        "aiExplanation": { "type": "string", "maxLength": 4000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "name", "description", "status", "version", "killSwitchActive", "triggerType", "nodes", "edges", "createdBy", "createdAt", "updatedAt"]
+    },
+    "WorkflowVersion": {
+      "title": "WorkflowVersion",
+      "description": "Immutable snapshot of a published or saved workflow version.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "version": { "type": "number" },
+        "name": { "type": "string", "maxLength": 160 },
+        "nodes": { "type": "array" },
+        "edges": { "type": "array" },
+        "changeNote": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "workflowId", "version", "name", "nodes", "edges", "createdBy", "createdAt", "updatedAt"]
+    },
+    "WorkflowTrigger": {
+      "title": "WorkflowTrigger",
+      "description": "Registered event or threshold trigger bound to a workflow.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "workflowName": { "type": "string", "maxLength": 160 },
+        "triggerType": { "type": "string", "maxLength": 64 },
+        "eventPattern": { "type": "string", "maxLength": 200 },
+        "thresholdValue": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "lastTriggeredAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "workflowId", "workflowName", "triggerType", "eventPattern", "enabled", "createdAt", "updatedAt"]
+    },
+    "WorkflowExecution": {
+      "title": "WorkflowExecution",
+      "description": "Durable workflow execution instance with state checkpoints and idempotency key.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "workflowName": { "type": "string", "maxLength": 160 },
+        "workflowVersion": { "type": "number" },
+        "mode": { "type": "string", "enum": ["LIVE", "DRY_RUN"] },
+        "status": { "type": "string", "enum": ["RUNNING", "PAUSED", "WAITING_APPROVAL", "COMPLETED", "FAILED", "CANCELLED", "SIMULATED"] },
+        "idempotencyKey": { "type": "string", "maxLength": 160 },
+        "triggerPayload": { "type": "object" },
+        "currentNodeIds": { "type": "array" },
+        "completedNodeIds": { "type": "array" },
+        "skippedNodeIds": { "type": "array" },
+        "contextData": { "type": "object" },
+        "pendingApprovalId": { "type": "string", "maxLength": 128 },
+        "errorMessage": { "type": "string", "maxLength": 1500 },
+        "totalDurationMs": { "type": "number" },
+        "startedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "workflowId", "workflowName", "workflowVersion", "mode", "status", "idempotencyKey", "triggerPayload", "currentNodeIds", "completedNodeIds", "skippedNodeIds", "contextData", "totalDurationMs", "startedBy", "createdAt", "updatedAt"]
+    },
+    "WorkflowExecutionStep": {
+      "title": "WorkflowExecutionStep",
+      "description": "Step-level audit and I/O log for a workflow execution.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "executionId": { "type": "string", "maxLength": 128 },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "nodeId": { "type": "string", "maxLength": 128 },
+        "nodeLabel": { "type": "string", "maxLength": 160 },
+        "nodeType": { "type": "string", "enum": ["TRIGGER", "ACTION", "CONDITION", "APPROVAL", "DELAY", "VALIDATION", "NOTIFICATION", "ERROR_HANDLER"] },
+        "status": { "type": "string", "enum": ["COMPLETED", "FAILED", "SKIPPED", "WAITING_APPROVAL", "RETRIED"] },
+        "attemptCount": { "type": "number" },
+        "durationMs": { "type": "number" },
+        "inputSummary": { "type": "string", "maxLength": 2000 },
+        "outputSummary": { "type": "string", "maxLength": 2000 },
+        "conditionResult": { "type": "boolean" },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "executionId", "workflowId", "nodeId", "nodeLabel", "nodeType", "status", "attemptCount", "durationMs", "inputSummary", "outputSummary", "createdAt", "updatedAt"]
+    },
+    "WorkflowApproval": {
+      "title": "WorkflowApproval",
+      "description": "Human approval gate request for sensitive workflow actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "workflowName": { "type": "string", "maxLength": 160 },
+        "executionId": { "type": "string", "maxLength": 128 },
+        "stepNodeId": { "type": "string", "maxLength": 128 },
+        "actionTitle": { "type": "string", "maxLength": 200 },
+        "actionType": { "type": "string", "maxLength": 80 },
+        "actionDomain": { "type": "string", "enum": ["PURCHASE_ORDER", "PAYMENT", "EXTERNAL_COMM", "SENSITIVE_RECORD", "IRREVERSIBLE_ACTION", "OPERATIONS_TASK", "READ_ONLY_CHECK"] },
+        "supportingData": { "type": "object" },
+        "reason": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] },
+        "decisionNote": { "type": "string", "maxLength": 1000 },
+        "decidedBy": { "type": "string", "maxLength": 128 },
+        "decidedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "workflowId", "workflowName", "executionId", "stepNodeId", "actionTitle", "actionType", "actionDomain", "supportingData", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "WorkflowSuggestion": {
+      "title": "WorkflowSuggestion",
+      "description": "Discovered process automation suggestion grounded in workspace activity records.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "title": { "type": "string", "maxLength": 200 },
+        "processDescription": { "type": "string", "maxLength": 2000 },
+        "observedFrequency": { "type": "string", "maxLength": 200 },
+        "typicalExecutionHours": { "type": "number" },
+        "sourceEvidence": { "type": "string", "maxLength": 2000 },
+        "aiAssumptions": { "type": "string", "maxLength": 2000 },
+        "automationOpportunity": { "type": "string", "maxLength": 1500 },
+        "expectedBenefit": { "type": "string", "maxLength": 1000 },
+        "requiredIntegrations": { "type": "array" },
+        "risksAndLimitations": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["NEW", "ACCEPTED", "DISMISSED"] },
+        "suggestedNodes": { "type": "array" },
+        "suggestedEdges": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "title", "processDescription", "observedFrequency", "sourceEvidence", "aiAssumptions", "automationOpportunity", "expectedBenefit", "requiredIntegrations", "risksAndLimitations", "status", "suggestedNodes", "suggestedEdges", "createdAt", "updatedAt"]
+    },
+    "WorkflowTemplate": {
+      "title": "WorkflowTemplate",
+      "description": "Reusable starter workflow template scoped to a workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "requiresApproval": { "type": "boolean" },
+        "nodes": { "type": "array" },
+        "edges": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "name", "category", "description", "requiresApproval", "nodes", "edges", "createdAt", "updatedAt"]
+    },
+    "RiskAssessment": {
+      "title": "RiskAssessment",
+      "description": "Workspace-level predictive risk assessment snapshot across domains.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "modelVersion": { "type": "string", "maxLength": 64 },
+        "overallScore": { "type": "number" },
+        "financialScore": { "type": "number" },
+        "inventoryScore": { "type": "number" },
+        "customerScore": { "type": "number" },
+        "operationalScore": { "type": "number" },
+        "dataQualityScore": { "type": "number" },
+        "evaluatedRecordsCount": { "type": "number" },
+        "alertCount": { "type": "number" },
+        "criticalCount": { "type": "number" },
+        "highCount": { "type": "number" },
+        "mediumCount": { "type": "number" },
+        "lowCount": { "type": "number" },
+        "missingDomains": { "type": "array" },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "isSyntheticDemo": { "type": "boolean" },
+        "triggeredBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "modelVersion", "overallScore", "financialScore", "inventoryScore", "customerScore", "operationalScore", "dataQualityScore", "evaluatedRecordsCount", "alertCount", "criticalCount", "highCount", "mediumCount", "lowCount", "missingDomains", "summary", "isSyntheticDemo", "triggeredBy", "createdAt", "updatedAt"]
+    },
+    "RiskEvent": {
+      "title": "RiskEvent",
+      "description": "Immutable timestamped statistical anomaly or rule trigger event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "assessmentId": { "type": "string", "maxLength": 128 },
+        "dedupKey": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["FINANCIAL", "INVENTORY", "CUSTOMER", "OPERATIONAL"] },
+        "riskType": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 200 },
+        "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+        "detectionMethod": { "type": "string", "maxLength": 120 },
+        "riskScore": { "type": "number" },
+        "timePeriod": { "type": "string", "maxLength": 64 },
+        "metricObserved": { "type": "string", "maxLength": 200 },
+        "supportingRecords": { "type": "array" },
+        "isSyntheticDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "assessmentId", "dedupKey", "category", "riskType", "title", "severity", "detectionMethod", "riskScore", "timePeriod", "metricObserved", "supportingRecords", "isSyntheticDemo", "createdAt", "updatedAt"]
+    },
+    "RiskModel": {
+      "title": "RiskModel",
+      "description": "Versioned predictive risk scoring model weights and calibration metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "modelVersion": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "methods": { "type": "array" },
+        "weights": { "type": "object" },
+        "calibrationNote": { "type": "string", "maxLength": 1000 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "modelVersion", "name", "description", "methods", "weights", "calibrationNote", "isActive", "createdAt", "updatedAt"]
+    },
+    "RiskRule": {
+      "title": "RiskRule",
+      "description": "Configurable threshold monitoring rule per workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["FINANCIAL", "INVENTORY", "CUSTOMER", "OPERATIONAL"] },
+        "metricKey": { "type": "string", "maxLength": 80 },
+        "operator": { "type": "string", "enum": ["gt", "gte", "lt", "lte"] },
+        "thresholdValue": { "type": "number" },
+        "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+        "enabled": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "name", "category", "metricKey", "operator", "thresholdValue", "severity", "enabled", "description", "createdAt", "updatedAt"]
+    },
+    "RiskAlert": {
+      "title": "RiskAlert",
+      "description": "Deduplicated predictive risk alert with explainable scoring and lifecycle state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "dedupKey": { "type": "string", "maxLength": 160 },
+        "modelVersion": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "enum": ["FINANCIAL", "INVENTORY", "CUSTOMER", "OPERATIONAL"] },
+        "riskType": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+        "status": { "type": "string", "enum": ["OPEN", "EMERGING", "UNDER_INVESTIGATION", "MITIGATING", "RESOLVED"] },
+        "riskScore": { "type": "number" },
+        "likelihoodAssessment": { "type": "string", "enum": ["HIGH", "MODERATE", "LOW", "INSUFFICIENT_DATA"] },
+        "likelihoodNote": { "type": "string", "maxLength": 600 },
+        "businessImpact": { "type": "string", "maxLength": 600 },
+        "estimatedExposureAmount": { "type": "number" },
+        "evidenceStrength": { "type": "string", "enum": ["STRONG", "MODERATE", "WEAK"] },
+        "dataQualityScore": { "type": "number" },
+        "timePeriod": { "type": "string", "maxLength": 64 },
+        "occurrenceCount": { "type": "number" },
+        "affectedEntityType": { "type": "string", "maxLength": 64 },
+        "affectedEntityId": { "type": "string", "maxLength": 128 },
+        "affectedEntityLabel": { "type": "string", "maxLength": 160 },
+        "supportingRecords": { "type": "array" },
+        "recommendedAction": { "type": "string", "maxLength": 1000 },
+        "scoreBreakdown": { "type": "object" },
+        "assignedTo": { "type": "string", "maxLength": 160 },
+        "resolutionNote": { "type": "string", "maxLength": 1000 },
+        "isSyntheticDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "dedupKey", "modelVersion", "category", "riskType", "title", "description", "severity", "status", "riskScore", "likelihoodAssessment", "likelihoodNote", "businessImpact", "evidenceStrength", "dataQualityScore", "timePeriod", "occurrenceCount", "supportingRecords", "recommendedAction", "scoreBreakdown", "isSyntheticDemo", "createdAt", "updatedAt"]
+    },
+    "RiskInvestigation": {
+      "title": "RiskInvestigation",
+      "description": "AI-assisted investigation report separating observed facts, competing hypotheses, and missing info.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "alertId": { "type": "string", "maxLength": 128 },
+        "alertTitle": { "type": "string", "maxLength": 200 },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 4000 },
+        "observedFacts": { "type": "array" },
+        "competingExplanations": { "type": "array" },
+        "missingInformation": { "type": "array" },
+        "recommendedSteps": { "type": "array" },
+        "correlationVsCausationNote": { "type": "string", "maxLength": 1500 },
+        "invokedTools": { "type": "array" },
+        "investigatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "alertId", "alertTitle", "modelUsed", "summary", "observedFacts", "competingExplanations", "missingInformation", "recommendedSteps", "correlationVsCausationNote", "invokedTools", "investigatedBy", "createdAt", "updatedAt"]
+    },
+    "RiskMitigationPlan": {
+      "title": "RiskMitigationPlan",
+      "description": "Corrective mitigation action plan linked to a risk alert and optional OperationsTask.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "alertId": { "type": "string", "maxLength": 128 },
+        "alertTitle": { "type": "string", "maxLength": 200 },
+        "actionTitle": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "maxLength": 80 },
+        "ownerName": { "type": "string", "maxLength": 160 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "linkedTaskId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["PLANNED", "IN_PROGRESS", "COMPLETED", "CANCELLED"] },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "alertId", "alertTitle", "actionTitle", "department", "ownerName", "dueDate", "status", "notes", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RiskHistoryEntry": {
+      "title": "RiskHistoryEntry",
+      "description": "Immutable lifecycle history entry for risk alerts, status changes, and comments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "alertId": { "type": "string", "maxLength": 128 },
+        "alertTitle": { "type": "string", "maxLength": 200 },
+        "eventType": { "type": "string", "enum": ["DETECTED", "DEDUP_GROUPED", "STATUS_CHANGED", "ASSIGNED", "COMMENT_ADDED", "INVESTIGATED", "MITIGATION_CREATED"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorLabel": { "type": "string", "maxLength": 160 },
+        "previousStatus": { "type": "string", "maxLength": 40 },
+        "newStatus": { "type": "string", "maxLength": 40 },
+        "comment": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "alertId", "alertTitle", "eventType", "actorUid", "actorLabel", "comment", "createdAt", "updatedAt"]
+    },
+    "KnowledgeEntity": {
+      "title": "KnowledgeEntity",
+      "description": "Unified business knowledge graph entity node across 15 business domains.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "entityType": {
+          "type": "string",
+          "enum": ["PRODUCT", "CUSTOMER", "SUPPLIER", "EMPLOYEE", "LOCATION", "SALE", "INVOICE", "EXPENSE", "PURCHASE_ORDER", "INVENTORY", "BUSINESS_PROCESS", "DOCUMENT", "RISK", "AI_RECOMMENDATION", "MANAGEMENT_DECISION"]
+        },
+        "canonicalName": { "type": "string", "maxLength": 200 },
+        "normalizedName": { "type": "string", "maxLength": 200 },
+        "externalKey": { "type": "string", "maxLength": 160 },
+        "aliases": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "categoryLabel": { "type": "string", "maxLength": 80 },
+        "sourceBasis": { "type": "string", "enum": ["FACTUAL_RECORD", "INFERRED_KNOWLEDGE"] },
+        "sourceRecordType": { "type": "string", "maxLength": 80 },
+        "sourceRecordId": { "type": "string", "maxLength": 128 },
+        "confidence": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "MERGED", "ARCHIVED"] },
+        "mergedIntoEntityId": { "type": "string", "maxLength": 128 },
+        "attributesSummary": { "type": "string", "maxLength": 1500 },
+        "attributes": { "type": "object" },
+        "firstObservedAt": { "type": "string", "maxLength": 40 },
+        "lastObservedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "entityType", "canonicalName", "normalizedName", "aliases", "categoryLabel", "sourceBasis", "sourceRecordType", "sourceRecordId", "confidence", "status", "attributesSummary", "firstObservedAt", "lastObservedAt", "createdAt", "updatedAt"]
+    },
+    "KnowledgeRelationship": {
+      "title": "KnowledgeRelationship",
+      "description": "Directed relationship edge between Knowledge Graph entities with evidence, confidence, and validity.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "sourceEntityId": { "type": "string", "maxLength": 128 },
+        "sourceEntityLabel": { "type": "string", "maxLength": 200 },
+        "sourceEntityType": { "type": "string", "maxLength": 40 },
+        "targetEntityId": { "type": "string", "maxLength": 128 },
+        "targetEntityLabel": { "type": "string", "maxLength": 200 },
+        "targetEntityType": { "type": "string", "maxLength": 40 },
+        "relationshipType": { "type": "string", "maxLength": 80 },
+        "knowledgeBasis": { "type": "string", "enum": ["FACTUAL_RECORD", "INFERRED_KNOWLEDGE"] },
+        "evidenceId": { "type": "string", "maxLength": 128 },
+        "evidenceSource": { "type": "string", "maxLength": 300 },
+        "confidence": { "type": "number" },
+        "validFrom": { "type": "string", "maxLength": 40 },
+        "validTo": { "type": "string", "maxLength": 40 },
+        "isActive": { "type": "boolean" },
+        "recordedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "sourceEntityId", "sourceEntityLabel", "sourceEntityType", "targetEntityId", "targetEntityLabel", "targetEntityType", "relationshipType", "knowledgeBasis", "evidenceId", "evidenceSource", "confidence", "validFrom", "isActive", "recordedAt", "createdAt", "updatedAt"]
+    },
+    "KnowledgeEvidence": {
+      "title": "KnowledgeEvidence",
+      "description": "Immutable evidence provenance record supporting Knowledge Graph nodes, edges, and facts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "sourceType": {
+          "type": "string",
+          "enum": ["WORKSPACE_RECORD", "UPLOADED_DOCUMENT", "INVOICE", "MEETING_RECORD", "BUSINESS_REPORT", "OPERATIONAL_EVENT", "DECISION_LOG"]
+        },
+        "sourceRefId": { "type": "string", "maxLength": 128 },
+        "sourceTitle": { "type": "string", "maxLength": 200 },
+        "excerpt": { "type": "string", "maxLength": 2000 },
+        "extractedBy": { "type": "string", "maxLength": 120 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "observedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "sourceType", "sourceRefId", "sourceTitle", "excerpt", "extractedBy", "actorUid", "observedAt", "createdAt", "updatedAt"]
+    },
+    "KnowledgeDocument": {
+      "title": "KnowledgeDocument",
+      "description": "Ingested document metadata and extraction summary.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "title": { "type": "string", "maxLength": 200 },
+        "documentType": {
+          "type": "string",
+          "enum": ["INVOICE", "CONTRACT", "MEETING_RECORD", "BUSINESS_REPORT", "SOP", "OPERATIONAL_LOG", "OTHER"]
+        },
+        "contentHash": { "type": "string", "maxLength": 80 },
+        "excerpt": { "type": "string", "maxLength": 4000 },
+        "extractionStatus": { "type": "string", "enum": ["PROCESSED", "FAILED", "PARTIAL"] },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "extractedEntityCount": { "type": "number" },
+        "extractedRelationshipCount": { "type": "number" },
+        "extractedFactCount": { "type": "number" },
+        "promptInjectionFlagged": { "type": "boolean" },
+        "uploadedByUid": { "type": "string", "maxLength": 128 },
+        "uploadedByLabel": { "type": "string", "maxLength": 160 },
+        "documentDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "title", "documentType", "contentHash", "excerpt", "extractionStatus", "modelUsed", "extractedEntityCount", "extractedRelationshipCount", "extractedFactCount", "promptInjectionFlagged", "uploadedByUid", "uploadedByLabel", "documentDate", "createdAt", "updatedAt"]
+    },
+    "KnowledgeFact": {
+      "title": "KnowledgeFact",
+      "description": "Temporal fact with validity interval, supersession tracking, and contradiction status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityLabel": { "type": "string", "maxLength": 200 },
+        "attributeKey": { "type": "string", "maxLength": 80 },
+        "factValue": { "type": "string", "maxLength": 600 },
+        "normalizedValue": { "type": "string", "maxLength": 300 },
+        "knowledgeBasis": { "type": "string", "enum": ["FACTUAL_RECORD", "INFERRED_KNOWLEDGE"] },
+        "evidenceId": { "type": "string", "maxLength": 128 },
+        "evidenceSource": { "type": "string", "maxLength": 300 },
+        "confidence": { "type": "number" },
+        "validFrom": { "type": "string", "maxLength": 40 },
+        "validTo": { "type": "string", "maxLength": 40 },
+        "recordedAt": { "type": "string", "maxLength": 40 },
+        "isSuperseded": { "type": "boolean" },
+        "supersededByFactId": { "type": "string", "maxLength": 128 },
+        "conflictStatus": { "type": "string", "enum": ["NONE", "CONFLICTING", "RESOLVED_SUPERSEDED", "RESOLVED_ACCEPTED"] },
+        "conflictingFactIds": { "type": "array", "maxItems": 20, "items": { "type": "string" } },
+        "conflictNote": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "entityId", "entityLabel", "attributeKey", "factValue", "normalizedValue", "knowledgeBasis", "evidenceId", "evidenceSource", "confidence", "validFrom", "recordedAt", "isSuperseded", "conflictStatus", "conflictingFactIds", "createdAt", "updatedAt"]
+    },
+    "KnowledgeHistoryEntry": {
+      "title": "KnowledgeHistoryEntry",
+      "description": "Immutable timeline log of entity, relationship, fact, and contradiction changes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityLabel": { "type": "string", "maxLength": 200 },
+        "eventType": {
+          "type": "string",
+          "enum": ["ENTITY_CREATED", "ENTITY_MERGED", "RELATIONSHIP_ADDED", "FACT_RECORDED", "FACT_SUPERSEDED", "CONTRADICTION_DETECTED", "CONTRADICTION_RESOLVED", "DOCUMENT_INGESTED", "RESOLUTION_REJECTED"]
+        },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "relatedRecordId": { "type": "string", "maxLength": 128 },
+        "evidenceId": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorLabel": { "type": "string", "maxLength": 160 },
+        "occurredAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "entityId", "entityLabel", "eventType", "summary", "actorUid", "actorLabel", "occurredAt", "createdAt", "updatedAt"]
+    },
+    "EntityResolutionCandidate": {
+      "title": "EntityResolutionCandidate",
+      "description": "Ambiguous entity match staged for explicit human merge or rejection confirmation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "entityType": { "type": "string", "maxLength": 40 },
+        "primaryEntityId": { "type": "string", "maxLength": 128 },
+        "primaryEntityName": { "type": "string", "maxLength": 200 },
+        "candidateEntityId": { "type": "string", "maxLength": 128 },
+        "candidateEntityName": { "type": "string", "maxLength": 200 },
+        "similarityScore": { "type": "number" },
+        "thresholdUsed": { "type": "number" },
+        "matchSignals": { "type": "array", "maxItems": 10, "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["PENDING", "CONFIRMED_MERGED", "REJECTED_DISTINCT"] },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByLabel": { "type": "string", "maxLength": 160 },
+        "resolutionNote": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "entityType", "primaryEntityId", "primaryEntityName", "candidateEntityId", "candidateEntityName", "similarityScore", "thresholdUsed", "matchSignals", "status", "createdAt", "updatedAt"]
+    },
+    "VoiceSessionRecord": {
+      "title": "VoiceSessionRecord",
+      "description": "Opt-in secured voice assistant transcript summary (never stores raw audio).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorLabel": { "type": "string", "maxLength": 160 },
+        "title": { "type": "string", "maxLength": 200 },
+        "turnCount": { "type": "number" },
+        "summaryText": { "type": "string", "maxLength": 4000 },
+        "lastTopic": { "type": "string", "maxLength": 200 },
+        "recordedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "actorUid", "actorLabel", "title", "turnCount", "summaryText", "recordedAt", "createdAt", "updatedAt"]
+    },
+    "Portfolio": {
+      "title": "Portfolio",
+      "description": "Multi-company portfolio container with documented FX conversion rules and reporting period.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "baseCurrency": { "type": "string", "minLength": 3, "maxLength": 12 },
+        "reportingPeriod": { "type": "string", "enum": ["Monthly", "Quarterly", "Annual"] },
+        "exchangeRates": { "type": "object" },
+        "fxMethodologyNote": { "type": "string", "maxLength": 600 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "name", "description", "baseCurrency", "reportingPeriod", "exchangeRates", "fxMethodologyNote", "ownerId", "authorizedUids", "isDemo", "createdAt", "updatedAt"]
+    },
+    "PortfolioMember": {
+      "title": "PortfolioMember",
+      "description": "Portfolio-level RBAC membership and assigned company workspace IDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "portfolioId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "email": { "type": "string", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["PORTFOLIO_OWNER", "PORTFOLIO_ADMIN", "COMPANY_ADMIN", "COMPANY_ANALYST", "COMPANY_VIEWER"] },
+        "assignedWorkspaceIds": { "type": "array", "maxItems": 30, "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["ACTIVE", "REVOKED"] },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["uid", "portfolioId", "ownerId", "authorizedUids", "email", "displayName", "role", "assignedWorkspaceIds", "status", "createdAt", "updatedAt"]
+    },
+    "PortfolioWorkspaceAccess": {
+      "title": "PortfolioWorkspaceAccess",
+      "description": "Explicit, revocable association between a portfolio and an independent business workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "portfolioId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "workspaceName": { "type": "string", "maxLength": 160 },
+        "industry": { "type": "string", "maxLength": 64 },
+        "currency": { "type": "string", "maxLength": 12 },
+        "reportingPeriod": { "type": "string", "enum": ["Monthly", "Quarterly", "Annual"] },
+        "employeeCount": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "allowedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["ACTIVE", "REVOKED"] },
+        "addedByUid": { "type": "string", "maxLength": 128 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "portfolioId", "workspaceId", "workspaceName", "industry", "currency", "reportingPeriod", "ownerId", "authorizedUids", "allowedUids", "status", "addedByUid", "isDemo", "createdAt", "updatedAt"]
+    },
+    "PortfolioReport": {
+      "title": "PortfolioReport",
+      "description": "Consolidated portfolio financial and risk report respecting FX and reporting period compatibility.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "portfolioId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "title": { "type": "string", "maxLength": 200 },
+        "baseCurrency": { "type": "string", "maxLength": 12 },
+        "reportingPeriod": { "type": "string", "enum": ["Monthly", "Quarterly", "Annual"] },
+        "includedWorkspaceIds": { "type": "array", "maxItems": 30, "items": { "type": "string" } },
+        "excludedWorkspaces": { "type": "array", "maxItems": 30 },
+        "totalRevenueBase": { "type": "number" },
+        "totalOperatingExpensesBase": { "type": "number" },
+        "totalOperatingProfitBase": { "type": "number" },
+        "weightedOperatingMarginPct": { "type": "number" },
+        "totalCashBase": { "type": "number" },
+        "totalInventoryExposureBase": { "type": "number" },
+        "totalOverdueReceivablesBase": { "type": "number" },
+        "totalOpenRisks": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 3000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "portfolioId", "ownerId", "authorizedUids", "title", "baseCurrency", "reportingPeriod", "includedWorkspaceIds", "excludedWorkspaces", "totalRevenueBase", "totalOperatingExpensesBase", "totalOperatingProfitBase", "weightedOperatingMarginPct", "totalInventoryExposureBase", "totalOverdueReceivablesBase", "totalOpenRisks", "summary", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PortfolioComparison": {
+      "title": "PortfolioComparison",
+      "description": "Saved cross-company comparative analytics snapshot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "portfolioId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "title": { "type": "string", "maxLength": 200 },
+        "workspaceIds": { "type": "array", "maxItems": 30, "items": { "type": "string" } },
+        "normalizedBy": { "type": "string", "enum": ["NONE", "REVENUE_RATIO", "PER_EMPLOYEE"] },
+        "metricsSnapshot": { "type": "array", "maxItems": 30 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "portfolioId", "ownerId", "authorizedUids", "title", "workspaceIds", "normalizedBy", "metricsSnapshot", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PortfolioInsight": {
+      "title": "PortfolioInsight",
+      "description": "Cross-company operational or financial pattern with causation caveat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "portfolioId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "category": { "type": "string", "enum": ["SUPPLIER_DELAY", "BOTTLENECK", "EXPENSE_EFFICIENCY", "INVENTORY_RISK", "RECEIVABLES"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "patternSummary": { "type": "string", "maxLength": 2000 },
+        "affectedWorkspaceIds": { "type": "array", "maxItems": 30, "items": { "type": "string" } },
+        "affectedWorkspaceNames": { "type": "array", "maxItems": 30, "items": { "type": "string" } },
+        "causationCaveat": { "type": "string", "maxLength": 1000 },
+        "severity": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "portfolioId", "ownerId", "authorizedUids", "category", "title", "patternSummary", "affectedWorkspaceIds", "affectedWorkspaceNames", "causationCaveat", "severity", "createdAt", "updatedAt"]
+    },
+    "PortfolioAuditLog": {
+      "title": "PortfolioAuditLog",
+      "description": "Immutable portfolio governance and cross-workspace access audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "portfolioId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array", "maxItems": 25, "items": { "type": "string" } },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 256 },
+        "actionType": { "type": "string", "maxLength": 80 },
+        "targetEntity": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "object" }
+      },
+      "required": ["id", "portfolioId", "ownerId", "authorizedUids", "actorUid", "actorEmail", "actionType", "targetEntity", "summary", "createdAt"]
+    },
+    "DataConnector": {
+      "title": "DataConnector",
+      "description": "External system connector metadata without plaintext secrets.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "name": { "type": "string", "maxLength": 160 },
+        "providerId": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 48 },
+        "authType": { "type": "string", "maxLength": 32 },
+        "targetEntity": { "type": "string", "maxLength": 64 },
+        "endpointUrl": { "type": "string", "maxLength": 500 },
+        "sheetId": { "type": "string", "maxLength": 200 },
+        "sheetRange": { "type": "string", "maxLength": 120 },
+        "sourceIdField": { "type": "string", "maxLength": 120 },
+        "syncMode": { "type": "string", "enum": ["MANUAL", "SCHEDULED", "WEBHOOK"] },
+        "syncIntervalMinutes": { "type": "number" },
+        "incrementalCursorField": { "type": "string", "maxLength": 120 },
+        "lastIncrementalCursor": { "type": "string", "maxLength": 160 },
+        "defaultCurrency": { "type": "string", "maxLength": 12 },
+        "status": { "type": "string", "enum": ["DRAFT", "CONNECTED", "PAUSED", "AUTH_ERROR", "ERROR", "COMING_SOON", "DISCONNECTED"] },
+        "hasStoredSecret": { "type": "boolean" },
+        "credentialRefId": { "type": "string", "maxLength": 160 },
+        "tokenExpiresAt": { "type": "string", "maxLength": 64 },
+        "lastSyncAt": { "type": "string", "maxLength": 64 },
+        "nextSyncAt": { "type": "string", "maxLength": 64 },
+        "lastError": { "type": "string", "maxLength": 1500 },
+        "totalImportedCount": { "type": "number" },
+        "lastAddedCount": { "type": "number" },
+        "lastUpdatedCount": { "type": "number" },
+        "lastSkippedCount": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "name", "providerId", "category", "authType", "targetEntity", "sourceIdField", "syncMode", "syncIntervalMinutes", "status", "hasStoredSecret", "totalImportedCount", "lastAddedCount", "lastUpdatedCount", "lastSkippedCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ConnectorMappingConfig": {
+      "title": "ConnectorMappingConfig",
+      "description": "Versioned field mapping and normalization rules for a connector.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "connectorId": { "type": "string", "maxLength": 128 },
+        "targetEntity": { "type": "string", "maxLength": 64 },
+        "version": { "type": "number" },
+        "sourceIdField": { "type": "string", "maxLength": 120 },
+        "rules": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "connectorId", "targetEntity", "version", "sourceIdField", "rules", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ConnectorSyncRun": {
+      "title": "ConnectorSyncRun",
+      "description": "Immutable synchronization execution audit log for a connector.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "connectorId": { "type": "string", "maxLength": 128 },
+        "connectorName": { "type": "string", "maxLength": 160 },
+        "providerId": { "type": "string", "maxLength": 64 },
+        "targetEntity": { "type": "string", "maxLength": 64 },
+        "mode": { "type": "string", "enum": ["INITIAL", "INCREMENTAL", "WEBHOOK", "PREVIEW"] },
+        "status": { "type": "string", "enum": ["SUCCESS", "PARTIAL", "FAILED", "AUTH_ERROR", "RATE_LIMITED"] },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "fetchedCount": { "type": "number" },
+        "addedCount": { "type": "number" },
+        "updatedCount": { "type": "number" },
+        "skippedCount": { "type": "number" },
+        "failedCount": { "type": "number" },
+        "conflictCount": { "type": "number" },
+        "cursorBefore": { "type": "string", "maxLength": 160 },
+        "cursorAfter": { "type": "string", "maxLength": 160 },
+        "errorSummary": { "type": "string", "maxLength": 2000 },
+        "errorsSample": { "type": "array" },
+        "triggeredBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "connectorId", "connectorName", "providerId", "targetEntity", "mode", "status", "startedAt", "completedAt", "fetchedCount", "addedCount", "updatedCount", "skippedCount", "failedCount", "conflictCount", "errorsSample", "triggeredBy", "createdAt"]
+    },
+    "ConnectorWebhookEvent": {
+      "title": "ConnectorWebhookEvent",
+      "description": "Immutable verified webhook ingestion receipt and deduplication record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "connectorId": { "type": "string", "maxLength": 128 },
+        "eventId": { "type": "string", "maxLength": 160 },
+        "eventType": { "type": "string", "maxLength": 120 },
+        "signatureVerified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PROCESSED", "DUPLICATE_IGNORED", "REJECTED_SIGNATURE", "FAILED"] },
+        "recordCount": { "type": "number" },
+        "receivedAt": { "type": "string", "maxLength": 64 },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "connectorId", "eventId", "eventType", "signatureVerified", "status", "recordCount", "receivedAt", "createdAt"]
+    },
+    "BusinessDecision": {
+      "title": "BusinessDecision",
+      "description": "Institutional business decision record with ownership, linkage, and follow-up schedule.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "title": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["FINANCIAL", "INVENTORY", "CUSTOMER", "OPERATIONS", "MARKETING", "SUPPLIER", "EXPANSION", "TECHNOLOGY", "STRATEGIC"] },
+        "description": { "type": "string", "maxLength": 3000 },
+        "problemStatement": { "type": "string", "maxLength": 2000 },
+        "expectedOutcomeSummary": { "type": "string", "maxLength": 2000 },
+        "decisionDate": { "type": "string", "maxLength": 40 },
+        "decisionOwnerUid": { "type": "string", "maxLength": 128 },
+        "decisionOwnerLabel": { "type": "string", "maxLength": 160 },
+        "businessUnit": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["PROPOSED", "APPROVED", "IN_EXECUTION", "MONITORING", "REVIEWED", "ARCHIVED"] },
+        "verdict": { "type": "string", "enum": ["PENDING", "SUCCESSFUL", "UNSUCCESSFUL", "MIXED", "INCONCLUSIVE"] },
+        "followUpDate": { "type": "string", "maxLength": 40 },
+        "nextReviewDate": { "type": "string", "maxLength": 40 },
+        "retentionPolicyDays": { "type": "number" },
+        "version": { "type": "number" },
+        "linkedEntityRefs": { "type": "array" },
+        "linkedRiskAlertIds": { "type": "array" },
+        "linkedScenarioIds": { "type": "array" },
+        "linkedRecommendationIds": { "type": "array" },
+        "linkedPreviousDecisionIds": { "type": "array" },
+        "latestSnapshotId": { "type": "string", "maxLength": 128 },
+        "aiSummary": { "type": "string", "maxLength": 4000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "title", "category", "description", "problemStatement", "expectedOutcomeSummary", "decisionDate", "decisionOwnerUid", "decisionOwnerLabel", "businessUnit", "status", "verdict", "followUpDate", "nextReviewDate", "retentionPolicyDays", "version", "linkedEntityRefs", "linkedRiskAlertIds", "linkedScenarioIds", "linkedRecommendationIds", "linkedPreviousDecisionIds", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DecisionEvidenceRecord": {
+      "title": "DecisionEvidenceRecord",
+      "description": "Traceable supporting evidence linked to a business decision.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "decisionId": { "type": "string", "maxLength": 128 },
+        "evidenceType": { "type": "string", "maxLength": 48 },
+        "title": { "type": "string", "maxLength": 200 },
+        "sourceRefId": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "metricValue": { "type": "number" },
+        "metricUnit": { "type": "string", "maxLength": 32 },
+        "recordedAt": { "type": "string", "maxLength": 40 },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "decisionId", "evidenceType", "title", "sourceRefId", "summary", "recordedAt", "addedBy", "createdAt", "updatedAt"]
+    },
+    "DecisionAssumption": {
+      "title": "DecisionAssumption",
+      "description": "Explicit assumption captured when making a decision and tracked for validation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "decisionId": { "type": "string", "maxLength": 128 },
+        "statement": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["DEMAND", "COST", "SUPPLIER", "PRICING", "TIMELINE", "CAPACITY", "OTHER"] },
+        "confidenceLevel": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "validationStatus": { "type": "string", "enum": ["UNVERIFIED", "VALIDATED", "INVALIDATED", "PARTIAL"] },
+        "validationNotes": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "decisionId", "statement", "category", "confidenceLevel", "validationStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DecisionAlternative": {
+      "title": "DecisionAlternative",
+      "description": "Evaluated alternative option and rationale for rejection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "decisionId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "estimatedUpside": { "type": "string", "maxLength": 600 },
+        "estimatedRisk": { "type": "string", "maxLength": 600 },
+        "rejectionReason": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "decisionId", "title", "description", "estimatedUpside", "estimatedRisk", "rejectionReason", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DecisionSnapshot": {
+      "title": "DecisionSnapshot",
+      "description": "Immutable historical business state snapshot preserved at decision time.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "decisionId": { "type": "string", "maxLength": 128 },
+        "snapshotVersion": { "type": "number" },
+        "capturedAt": { "type": "string", "maxLength": 40 },
+        "capturedBy": { "type": "string", "maxLength": 128 },
+        "metrics": { "type": "object" },
+        "openRiskTitles": { "type": "array" },
+        "dataCompletenessNote": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "decisionId", "snapshotVersion", "capturedAt", "capturedBy", "metrics", "openRiskTitles", "dataCompletenessNote", "createdAt"]
+    },
+    "DecisionOutcomeMetric": {
+      "title": "DecisionOutcomeMetric",
+      "description": "Expected vs actual business outcome tracking per decision metric.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "decisionId": { "type": "string", "maxLength": 128 },
+        "metricKey": { "type": "string", "maxLength": 64 },
+        "metricLabel": { "type": "string", "maxLength": 160 },
+        "unit": { "type": "string", "enum": ["CURRENCY", "PERCENT", "COUNT", "DAYS"] },
+        "expectedValue": { "type": "number" },
+        "baselineValue": { "type": "number" },
+        "actualValue": { "type": "number" },
+        "varianceAbsolute": { "type": "number" },
+        "variancePct": { "type": "number" },
+        "measurementDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["AWAITING_ACTUAL", "ON_TARGET", "EXCEEDED", "BELOW_TARGET"] },
+        "sourceNote": { "type": "string", "maxLength": 500 },
+        "recordedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "decisionId", "metricKey", "metricLabel", "unit", "expectedValue", "baselineValue", "status", "sourceNote", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "DecisionReview": {
+      "title": "DecisionReview",
+      "description": "Scheduled and completed decision outcome follow-up reviews.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "decisionId": { "type": "string", "maxLength": 128 },
+        "decisionTitle": { "type": "string", "maxLength": 200 },
+        "reviewerUid": { "type": "string", "maxLength": 128 },
+        "reviewerLabel": { "type": "string", "maxLength": 160 },
+        "scheduledDate": { "type": "string", "maxLength": 40 },
+        "completedDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["SCHEDULED", "IN_PROGRESS", "COMPLETED", "OVERDUE"] },
+        "verdict": { "type": "string", "enum": ["PENDING", "SUCCESSFUL", "UNSUCCESSFUL", "MIXED", "INCONCLUSIVE"] },
+        "assessmentNotes": { "type": "string", "maxLength": 3000 },
+        "unexpectedConsequences": { "type": "string", "maxLength": 1500 },
+        "confoundingFactorsNote": { "type": "string", "maxLength": 1500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "decisionId", "decisionTitle", "reviewerUid", "reviewerLabel", "scheduledDate", "status", "verdict", "assessmentNotes", "confoundingFactorsNote", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DecisionLesson": {
+      "title": "DecisionLesson",
+      "description": "Institutional lesson extracted from decision outcomes with explicit confounding caveats.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "decisionId": { "type": "string", "maxLength": 128 },
+        "decisionTitle": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["FINANCIAL", "INVENTORY", "CUSTOMER", "OPERATIONS", "MARKETING", "SUPPLIER", "EXPANSION", "TECHNOLOGY", "STRATEGIC"] },
+        "patternType": { "type": "string", "enum": ["REPEATED_SUCCESS", "REPEATED_FAILURE", "INCORRECT_ASSUMPTION", "UNDERESTIMATED_COST", "OVEROPTIMISTIC_FORECAST", "UNEXPECTED_CONSEQUENCE"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "supportingMetricsNote": { "type": "string", "maxLength": 1000 },
+        "confoundingCaveat": { "type": "string", "maxLength": 1000 },
+        "actionableGuidance": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "decisionId", "decisionTitle", "category", "patternType", "title", "summary", "supportingMetricsNote", "confoundingCaveat", "actionableGuidance", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DecisionHistoryEntry": {
+      "title": "DecisionHistoryEntry",
+      "description": "Immutable versioned decision edit and outcome history timeline.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "decisionId": { "type": "string", "maxLength": 128 },
+        "version": { "type": "number" },
+        "eventType": { "type": "string", "enum": ["CREATED", "UPDATED", "EVIDENCE_ADDED", "ASSUMPTION_UPDATED", "SNAPSHOT_CAPTURED", "OUTCOME_RECORDED", "REVIEWED", "ARCHIVED"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorLabel": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "previousStateSummary": { "type": "string", "maxLength": 1000 },
+        "recordedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "object" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "authorizedUids", "decisionId", "version", "eventType", "actorUid", "actorLabel", "summary", "recordedAt", "createdAt"]
+    },
+    "BusinessEvent": {
+      "title": "BusinessEvent",
+      "description": "Immutable cross-module domain event record with idempotency key and triggered reactions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "sales.record.created",
+            "inventory.stock.updated",
+            "supplier.delivery.delayed",
+            "invoice.overdue.detected",
+            "risk.alert.created",
+            "scenario.completed",
+            "workflow.approval.requested",
+            "decision.recorded",
+            "connector.sync.completed"
+          ]
+        },
+        "sourceEntity": { "type": "string", "maxLength": 120 },
+        "sourceEntityId": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "payload": { "type": "object" },
+        "version": { "type": "string", "maxLength": 16 },
+        "correlationId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 160 },
+        "processingStatus": { "type": "string", "enum": ["PROCESSED", "DUPLICATE_IGNORED"] },
+        "reactionsTriggered": { "type": "array" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" }
+      },
+      "required": [
+        "id", "eventId", "workspaceId", "ownerId", "authorizedUids",
+        "eventType", "sourceEntity", "sourceEntityId", "timestamp",
+        "payload", "version", "correlationId", "idempotencyKey",
+        "processingStatus", "reactionsTriggered", "actorUid", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User PII and active workspace pointer, strictly restricted to owning user."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Business workspace root document."
+    },
+    "/workspaces/{workspaceId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Master Gate RBAC membership documents."
+    },
+    "/workspaces/{workspaceId}/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/WorkspaceInvite" },
+      "description": "Workspace member invitations."
+    },
+    "/workspaces/{workspaceId}/businessProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/BusinessProfile" },
+      "description": "Industry profile and onboarding configuration."
+    },
+    "/workspaces/{workspaceId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Product catalog items."
+    },
+    "/workspaces/{workspaceId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer profiles."
+    },
+    "/workspaces/{workspaceId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Supplier records."
+    },
+    "/workspaces/{workspaceId}/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/Sale" },
+      "description": "Sales transactions."
+    },
+    "/workspaces/{workspaceId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Expense records."
+    },
+    "/workspaces/{workspaceId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Receivable and payable invoices."
+    },
+    "/workspaces/{workspaceId}/inventory/{inventoryId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Stock levels per SKU and warehouse."
+    },
+    "/workspaces/{workspaceId}/inventoryMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/InventoryMovement" },
+      "description": "Stock movements."
+    },
+    "/workspaces/{workspaceId}/purchaseOrders/{poId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Supplier purchase orders."
+    },
+    "/workspaces/{workspaceId}/operationsTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/OperationsTask" },
+      "description": "Operational processes and tasks."
+    },
+    "/workspaces/{workspaceId}/imports/{importId}": {
+      "schema": { "$ref": "#/entities/DataImport" },
+      "description": "Import history and batch reports."
+    },
+    "/workspaces/{workspaceId}/scenarios/{scenarioId}": {
+      "schema": { "$ref": "#/entities/Scenario" },
+      "description": "Saved what-if scenarios."
+    },
+    "/workspaces/{workspaceId}/forecasts/{forecastId}": {
+      "schema": { "$ref": "#/entities/Forecast" },
+      "description": "Statistical forecasts."
+    },
+    "/workspaces/{workspaceId}/insights/{insightId}": {
+      "schema": { "$ref": "#/entities/Insight" },
+      "description": "Evidence-backed operational insights."
+    },
+    "/workspaces/{workspaceId}/agentRuns/{runId}": {
+      "schema": { "$ref": "#/entities/AgentRun" },
+      "description": "AI agent execution logs."
+    },
+    "/workspaces/{workspaceId}/recommendations/{recId}": {
+      "schema": { "$ref": "#/entities/Recommendation" },
+      "description": "Human-in-the-loop agent recommendations."
+    },
+    "/workspaces/{workspaceId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable workspace audit log."
+    },
+    "/workspaces/{workspaceId}/businessRelationships/{relId}": {
+      "schema": { "$ref": "#/entities/BusinessRelationship" },
+      "description": "Digital Twin dependency graph edges."
+    },
+    "/workspaces/{workspaceId}/workflowDefinitions/{workflowId}": {
+      "schema": { "$ref": "#/entities/WorkflowDefinition" },
+      "description": "Autonomous workflow definitions."
+    },
+    "/workspaces/{workspaceId}/workflowVersions/{versionId}": {
+      "schema": { "$ref": "#/entities/WorkflowVersion" },
+      "description": "Immutable workflow version history."
+    },
+    "/workspaces/{workspaceId}/workflowTriggers/{triggerId}": {
+      "schema": { "$ref": "#/entities/WorkflowTrigger" },
+      "description": "Configured workflow triggers."
+    },
+    "/workspaces/{workspaceId}/workflowExecutions/{executionId}": {
+      "schema": { "$ref": "#/entities/WorkflowExecution" },
+      "description": "Durable workflow execution runs."
+    },
+    "/workspaces/{workspaceId}/workflowExecutionSteps/{stepId}": {
+      "schema": { "$ref": "#/entities/WorkflowExecutionStep" },
+      "description": "Step-by-step execution trace logs."
+    },
+    "/workspaces/{workspaceId}/workflowApprovals/{approvalId}": {
+      "schema": { "$ref": "#/entities/WorkflowApproval" },
+      "description": "Human approval queue for workflow actions."
+    },
+    "/workspaces/{workspaceId}/workflowSuggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/WorkflowSuggestion" },
+      "description": "Discovered automation opportunities."
+    },
+    "/workspaces/{workspaceId}/workflowTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/WorkflowTemplate" },
+      "description": "Workspace starter workflow templates."
+    },
+    "/workspaces/{workspaceId}/riskAssessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/RiskAssessment" },
+      "description": "Workspace risk assessment snapshots."
+    },
+    "/workspaces/{workspaceId}/riskEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/RiskEvent" },
+      "description": "Immutable risk anomaly detection events."
+    },
+    "/workspaces/{workspaceId}/riskModels/{modelId}": {
+      "schema": { "$ref": "#/entities/RiskModel" },
+      "description": "Versioned predictive risk models."
+    },
+    "/workspaces/{workspaceId}/riskRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/RiskRule" },
+      "description": "Configurable risk monitoring threshold rules."
+    },
+    "/workspaces/{workspaceId}/riskAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/RiskAlert" },
+      "description": "Deduplicated predictive risk alerts."
+    },
+    "/workspaces/{workspaceId}/riskInvestigations/{investigationId}": {
+      "schema": { "$ref": "#/entities/RiskInvestigation" },
+      "description": "AI-assisted risk investigation reports."
+    },
+    "/workspaces/{workspaceId}/riskMitigationPlans/{planId}": {
+      "schema": { "$ref": "#/entities/RiskMitigationPlan" },
+      "description": "Corrective mitigation plans for risk alerts."
+    },
+    "/workspaces/{workspaceId}/riskHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/RiskHistoryEntry" },
+      "description": "Immutable timeline of risk lifecycle changes and comments."
+    },
+    "/workspaces/{workspaceId}/knowledgeEntities/{entityId}": {
+      "schema": { "$ref": "#/entities/KnowledgeEntity" },
+      "description": "Unified Business Knowledge Graph entity nodes."
+    },
+    "/workspaces/{workspaceId}/knowledgeRelationships/{relId}": {
+      "schema": { "$ref": "#/entities/KnowledgeRelationship" },
+      "description": "Directed Knowledge Graph relationships with evidence and validity."
+    },
+    "/workspaces/{workspaceId}/knowledgeEvidence/{evidenceId}": {
+      "schema": { "$ref": "#/entities/KnowledgeEvidence" },
+      "description": "Immutable provenance evidence records."
+    },
+    "/workspaces/{workspaceId}/knowledgeDocuments/{documentId}": {
+      "schema": { "$ref": "#/entities/KnowledgeDocument" },
+      "description": "Uploaded business documents and extraction results."
+    },
+    "/workspaces/{workspaceId}/knowledgeFacts/{factId}": {
+      "schema": { "$ref": "#/entities/KnowledgeFact" },
+      "description": "Temporal knowledge facts with supersession and contradiction state."
+    },
+    "/workspaces/{workspaceId}/knowledgeHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/KnowledgeHistoryEntry" },
+      "description": "Immutable Knowledge Graph audit and state change timeline."
+    },
+    "/workspaces/{workspaceId}/entityResolutionCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/EntityResolutionCandidate" },
+      "description": "Ambiguous entity match candidates awaiting human confirmation."
+    },
+    "/workspaces/{workspaceId}/voiceSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/VoiceSessionRecord" },
+      "description": "Secured opt-in voice assistant transcript summaries without raw audio."
+    },
+    "/workspaces/{workspaceId}/connectors/{connectorId}": {
+      "schema": { "$ref": "#/entities/DataConnector" },
+      "description": "Intelligent data connector configurations without plaintext secrets."
+    },
+    "/workspaces/{workspaceId}/connectorMappings/{mappingId}": {
+      "schema": { "$ref": "#/entities/ConnectorMappingConfig" },
+      "description": "Versioned field mapping and normalization rules per connector."
+    },
+    "/workspaces/{workspaceId}/connectorSyncRuns/{runId}": {
+      "schema": { "$ref": "#/entities/ConnectorSyncRun" },
+      "description": "Immutable synchronization history and record count audit records."
+    },
+    "/workspaces/{workspaceId}/connectorWebhookEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ConnectorWebhookEvent" },
+      "description": "Immutable verified webhook event receipts."
+    },
+    "/workspaces/{workspaceId}/businessDecisions/{decisionId}": {
+      "schema": { "$ref": "#/entities/BusinessDecision" },
+      "description": "Institutional management decision records."
+    },
+    "/workspaces/{workspaceId}/decisionEvidence/{evidenceId}": {
+      "schema": { "$ref": "#/entities/DecisionEvidenceRecord" },
+      "description": "Traceable supporting evidence linked to decisions."
+    },
+    "/workspaces/{workspaceId}/decisionAssumptions/{assumptionId}": {
+      "schema": { "$ref": "#/entities/DecisionAssumption" },
+      "description": "Decision assumptions tracked for validation."
+    },
+    "/workspaces/{workspaceId}/decisionAlternatives/{alternativeId}": {
+      "schema": { "$ref": "#/entities/DecisionAlternative" },
+      "description": "Evaluated alternative options and rejection rationales."
+    },
+    "/workspaces/{workspaceId}/decisionSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/DecisionSnapshot" },
+      "description": "Immutable historical business state snapshots preserved at decision time."
+    },
+    "/workspaces/{workspaceId}/decisionOutcomeMetrics/{metricId}": {
+      "schema": { "$ref": "#/entities/DecisionOutcomeMetric" },
+      "description": "Expected vs actual business metric comparisons per decision."
+    },
+    "/workspaces/{workspaceId}/decisionReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/DecisionReview" },
+      "description": "Scheduled and completed decision follow-up reviews."
+    },
+    "/workspaces/{workspaceId}/decisionLessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/DecisionLesson" },
+      "description": "Extracted institutional lessons with confounding caveats."
+    },
+    "/workspaces/{workspaceId}/decisionHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/DecisionHistoryEntry" },
+      "description": "Immutable versioned decision history timeline."
+    },
+    "/workspaces/{workspaceId}/businessEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/BusinessEvent" },
+      "description": "Immutable cross-module BusinessEvent audit and reaction log."
+    },
+    "/portfolios/{portfolioId}": {
+      "schema": { "$ref": "#/entities/Portfolio" },
+      "description": "Multi-company portfolio root document."
+    },
+    "/portfolios/{portfolioId}/portfolioMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/PortfolioMember" },
+      "description": "Master Gate RBAC membership documents for a portfolio."
+    },
+    "/portfolios/{portfolioId}/portfolioWorkspaceAccess/{accessId}": {
+      "schema": { "$ref": "#/entities/PortfolioWorkspaceAccess" },
+      "description": "Explicit revocable company workspace associations inside a portfolio."
+    },
+    "/portfolios/{portfolioId}/portfolioReports/{reportId}": {
+      "schema": { "$ref": "#/entities/PortfolioReport" },
+      "description": "Consolidated portfolio financial and risk reports."
+    },
+    "/portfolios/{portfolioId}/portfolioComparisons/{comparisonId}": {
+      "schema": { "$ref": "#/entities/PortfolioComparison" },
+      "description": "Saved cross-company comparisons."
+    },
+    "/portfolios/{portfolioId}/portfolioInsights/{insightId}": {
+      "schema": { "$ref": "#/entities/PortfolioInsight" },
+      "description": "Detected cross-company patterns and caveats."
+    },
+    "/portfolios/{portfolioId}/portfolioAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/PortfolioAuditLog" },
+      "description": "Immutable portfolio governance and access audit log."
+    }
+  }
+}
