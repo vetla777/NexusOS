@@ -94,7 +94,7 @@ function getTtsGeminiClient(): GoogleGenAI {
       httpOptions: {
         apiVersion: 'v1beta',
         headers: {
-          'User-Agent': 'aistudio-build',
+          'User-Agent': 'nexusos-server/1.0',
         },
       },
     });

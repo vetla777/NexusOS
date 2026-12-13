@@ -36,7 +36,7 @@ function getFirebaseConfig(): { projectId: string; databaseId: string } {
     projectId?: string;
     firestoreDatabaseId?: string;
   };
-  if (!raw.projectId || raw.projectId === 'remixed-project-id') {
+  if (!raw.projectId || raw.projectId === 'YOUR_PROJECT_ID') {
     throw new PortfolioAuthError(500, 'Firebase projectId is not configured.');
   }
   return {

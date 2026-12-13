@@ -1,6 +1,0 @@
-{
-  "name": "NexusOS",
-  "description": "AI-Powered Business Digital Twin and Decision Intelligence Platform connecting Finance, Inventory, Customer, and Operations intelligence with deterministic scenario simulation and specialized Gemini AI agents.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

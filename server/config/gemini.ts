@@ -7,7 +7,7 @@ export function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
-      'GEMINI_API_KEY is not configured in server environment secrets. Add it in Settings > Secrets to enable AI agents.',
+      'GEMINI_API_KEY is not configured in server environment variables. Configure it on the server to enable AI agents.',
     );
   }
   if (!cachedClient || cachedApiKey !== apiKey) {
@@ -16,7 +16,7 @@ export function getGeminiClient(): GoogleGenAI {
       apiKey,
       httpOptions: {
         headers: {
-          'User-Agent': 'aistudio-build',
+          'User-Agent': 'nexusos-server/1.0',
         },
       },
     });
@@ -58,7 +58,7 @@ export function classifyGeminiError(err: unknown): {
       statusCode: 403,
       code: 'AI_AUTH_ERROR',
       message:
-        'Gemini API authentication failed. Verify your GEMINI_API_KEY in Settings > Secrets.',
+        'Gemini API authentication failed. Verify your GEMINI_API_KEY in server environment variables.',
     };
   }
   if (/RESOURCE_EXHAUSTED|429/i.test(raw)) {
@@ -66,7 +66,7 @@ export function classifyGeminiError(err: unknown): {
       statusCode: 429,
       code: 'RATE_LIMITED',
       message:
-        'Gemini API quota limit reached (429). Retry shortly or check billing quota in Settings > Secrets.',
+        'Gemini API quota limit reached (429). Retry shortly or check your API billing quota.',
     };
   }
   if (/NOT_FOUND|404/i.test(raw)) {

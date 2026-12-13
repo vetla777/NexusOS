@@ -25,7 +25,7 @@ function getFirebaseConfig(): { projectId: string; databaseId: string } {
     throw new Error('firebase-applet-config.json not found.');
   }
   const raw = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as FirebaseAppletConfig;
-  if (!raw.projectId || raw.projectId === 'remixed-project-id') {
+  if (!raw.projectId || raw.projectId === 'YOUR_PROJECT_ID') {
     throw new Error('Firebase projectId is not configured.');
   }
   return {
