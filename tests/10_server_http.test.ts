@@ -9,6 +9,7 @@ import {
 
 const PORT = 3489;
 const BASE = `http://127.0.0.1:${PORT}`;
+const TEST_VAULT_KEY = 'a'.repeat(64);
 const ROUTES = [
   '/api/metrics/compute', '/api/simulate', '/api/forecast', '/api/ai/agent', '/api/ai/assistant',
   '/api/twin/explore', '/api/ai/extract-pdf', '/api/workflows/generate', '/api/workflows/explain',
@@ -31,10 +32,11 @@ const postJson = (path: string, body: string, extra: Record<string, string> = {}
 
 describe('Suite 14: Live Express Server HTTP & Security Integration Tests', () => {
   before(async () => {
+    process.env.CONNECTOR_VAULT_KEY = TEST_VAULT_KEY;
     storeConnectorCredential('ws_http_test', 'conn_wh_1', { webhookSecret: 'whsec_live_http_test_secret' });
     proc = spawn(process.execPath, ['server.ts'], {
       cwd: process.cwd(),
-      env: { ...process.env, NODE_ENV: 'production', PORT: String(PORT) },
+      env: { ...process.env, NODE_ENV: 'production', PORT: String(PORT), CONNECTOR_VAULT_KEY: TEST_VAULT_KEY },
       stdio: 'pipe',
     });
     const t0 = Date.now();
