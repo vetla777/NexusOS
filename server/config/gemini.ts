@@ -3,8 +3,17 @@ import { GoogleGenAI } from '@google/genai';
 let cachedClient: GoogleGenAI | null = null;
 let cachedApiKey: string | undefined;
 
+export function getGeminiApiKey(): string {
+  const raw =
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.GOOGLE_GEMINI_API_KEY ||
+    '';
+  return raw.trim().replace(/^["']|["']$/g, '').trim();
+}
+
 export function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = getGeminiApiKey();
   if (!apiKey) {
     throw new Error(
       'GEMINI_API_KEY is not configured in server environment variables. Configure it on the server to enable AI agents.',

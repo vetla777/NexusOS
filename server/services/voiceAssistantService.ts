@@ -6,7 +6,7 @@ import type {
   VoiceResponseMode,
   WorkspaceDataset,
 } from '../../src/types/nexus.ts';
-import { getGeminiClient, getGeminiModel, withGeminiRetry } from '../config/gemini.ts';
+import { getGeminiApiKey, getGeminiClient, getGeminiModel, withGeminiRetry } from '../config/gemini.ts';
 import { runDeterministicSimulation, SimulationValidationError } from '../engines/simulationEngine.ts';
 import {
   generateBusinessReport,
@@ -79,7 +79,7 @@ let cachedTtsClient: GoogleGenAI | null = null;
 let cachedTtsKey: string | undefined;
 
 function getTtsGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = getGeminiApiKey();
   if (!apiKey) {
     throw new VoiceServiceError(
       503,

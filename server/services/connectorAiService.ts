@@ -7,6 +7,7 @@ import type {
 } from '../../src/types/nexus.ts';
 import { TARGET_ENTITY_FIELDS } from '../connectors/types.ts';
 import { inferMappingRules } from '../connectors/normalizationEngine.ts';
+import { getGeminiApiKey, getGeminiModel } from '../config/gemini.ts';
 
 export type ConnectorAiTask =
   | 'SUGGEST_MAPPINGS'
@@ -33,8 +34,8 @@ export async function assistConnectorWithGemini(params: {
   existingEntityNames?: string[];
   geminiModel?: string;
 }): Promise<ConnectorAiAssistResult> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const model = params.geminiModel || process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
+  const apiKey = getGeminiApiKey();
+  const model = getGeminiModel(params.geminiModel);
   const deterministicRules = inferMappingRules(params.headers, params.targetEntity);
   const caveat = 'AI connector assistance is read-only and advisory; mappings and merges require user review before data writes.';
 

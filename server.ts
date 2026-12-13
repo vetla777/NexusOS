@@ -1,4 +1,6 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
+dotenv.config({ path: '.env.local' });
+dotenv.config();
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -32,7 +34,7 @@ import {
   runSpecializedAgent,
   type StructuredSimulationExplanation,
 } from './server/services/agentOrchestrator.ts';
-import { classifyGeminiError, getGeminiModel } from './server/config/gemini.ts';
+import { classifyGeminiError, getGeminiApiKey, getGeminiModel } from './server/config/gemini.ts';
 import type {
   WorkflowApproval,
   WorkflowDefinition,
@@ -353,7 +355,7 @@ async function startServer() {
     res.json({
       status: 'ok',
       service: 'NexusOS Decision Engine',
-      modelConfigured: Boolean(process.env.GEMINI_API_KEY),
+      modelConfigured: Boolean(getGeminiApiKey()),
       modelName: getGeminiModel(),
     });
   });
@@ -421,7 +423,7 @@ async function startServer() {
       let aiError: string | null = null;
 
       if (includeAiExplanation) {
-        if (!process.env.GEMINI_API_KEY) {
+        if (!getGeminiApiKey()) {
           aiError = 'GEMINI_API_KEY is not configured; deterministic simulation succeeded without AI narrative.';
         } else {
           try {

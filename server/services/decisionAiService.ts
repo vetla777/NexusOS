@@ -9,6 +9,7 @@ import type {
   DecisionSnapshot,
 } from '../../src/types/nexus.ts';
 import { findSimilarDecisions } from '../engines/decisionMemoryEngine.ts';
+import { getGeminiApiKey, getGeminiModel } from '../config/gemini.ts';
 
 export interface DecisionAdvisorResult {
   answer: string;
@@ -28,8 +29,8 @@ export async function summarizeDecisionWithGemini(params: {
   geminiModel?: string;
 }): Promise<{ summary: string; modelUsed: string }> {
   const { decision, evidence, assumptions, outcomes, snapshot, reviews } = params;
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const model = params.geminiModel || process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
+  const apiKey = getGeminiApiKey();
+  const model = getGeminiModel(params.geminiModel);
 
   const fallback = [
     `Decision ${decision.id} ("${decision.title}", ${decision.category}) recorded on ${decision.decisionDate} by ${decision.decisionOwnerLabel}.`,
@@ -116,8 +117,8 @@ export async function askDecisionAdvisorWithGemini(params: {
   const relevantAssumptions = assumptions.filter((a) => citedIds.includes(a.decisionId));
   const relevantLessons = lessons.filter((l) => citedIds.includes(l.decisionId));
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const model = params.geminiModel || process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
+  const apiKey = getGeminiApiKey();
+  const model = getGeminiModel(params.geminiModel);
 
   const deterministicAnswer = matches
     .map(
